@@ -1,530 +1,392 @@
 import OMAStatements.S_mo_423852
 
-open Filter MeasureTheory Set Topology
+open OMA.S_mo_423852 MeasureTheory Filter Topology
 
-namespace OMA.S_mo_423852_proof
+private lemma posDef_fin2_props {G : Matrix (Fin 2) (Fin 2) ℝ} (hG : G.PosDef) :
+    G 1 0 = G 0 1 ∧ 0 < G 0 0 ∧ 0 < G.det := by
+  have hsym : G 1 0 = G 0 1 := by
+    have h := congr_fun (congr_fun hG.1.eq 1) 0
+    simpa [Matrix.conjTranspose_apply] using h.symm
+  have h00 : 0 < G 0 0 := by
+    have h := @hG.2 (Finsupp.single (0 : Fin 2) (1 : ℝ)) (by simp)
+    simpa using h
+  exact ⟨hsym, h00, hG.det_pos⟩
+
+private lemma simultaneous_diag (G F : Matrix (Fin 2) (Fin 2) ℝ)
+    (hG : G.PosDef) (hF : F.IsSymm) :
+    ∃ (P : Matrix (Fin 2) (Fin 2) ℝ) (lam : Fin 2 → ℝ),
+      P.transpose * G * P = 1 ∧ P.transpose * F * P = Matrix.diagonal lam := by
+  obtain ⟨hsym, h00, hdet⟩ := posDef_fin2_props hG
+  set a := Real.sqrt (G 0 0) with ha_def
+  set d := Real.sqrt G.det with hd_def
+  have ha_pos : 0 < a := Real.sqrt_pos.mpr h00
+  have hd_pos : 0 < d := Real.sqrt_pos.mpr hdet
+  have ha_sq : a ^ 2 = G 0 0 := Real.sq_sqrt h00.le
+  have hd_sq : d ^ 2 = G.det := Real.sq_sqrt hdet.le
+  let A : Matrix (Fin 2) (Fin 2) ℝ := !![1 / a, -G 0 1 / (a * d); 0, a / d]
+  have hAGA : A.transpose * G * A = 1 := by
+    ext i j
+    fin_cases i <;> fin_cases j <;>
+      simp [A, Matrix.mul_apply, Fin.sum_univ_two, hsym]
+    · field_simp [ha_pos.ne']
+      rw [ha_sq]
+    · field_simp [ha_pos.ne', hd_pos.ne']
+      rw [ha_sq]
+      ring
+    · left
+      field_simp [ha_pos.ne', hd_pos.ne']
+      rw [ha_sq]
+      ring
+    · field_simp [ha_pos.ne', hd_pos.ne']
+      have hdet_eq : G.det = G 0 0 * G 1 1 - G 0 1 * G 0 1 := by
+        simp [Matrix.det_fin_two, hsym]
+      rw [ha_sq, hd_sq, hdet_eq]
+      ring
+  let H : Matrix (Fin 2) (Fin 2) ℝ := A.transpose * F * A
+  have hH : H.IsHermitian := by
+    rw [Matrix.IsHermitian, Matrix.conjTranspose_eq_transpose_of_trivial]
+    simp only [H, Matrix.transpose_mul, Matrix.transpose_transpose, Matrix.mul_assoc]
+    rw [hF.eq]
+  let U : Matrix (Fin 2) (Fin 2) ℝ := (hH.eigenvectorUnitary : Matrix (Fin 2) (Fin 2) ℝ)
+  have hUtU : U.transpose * U = 1 := by
+    have h := (Matrix.mem_unitaryGroup_iff'.mp hH.eigenvectorUnitary.property)
+    simpa [U, Matrix.star_eq_conjTranspose, Matrix.conjTranspose_eq_transpose_of_trivial] using h
+  have hUtHU : U.transpose * H * U = Matrix.diagonal hH.eigenvalues := by
+    have hspec := hH.spectral_theorem
+    have hspec' : H = U * Matrix.diagonal (RCLike.ofReal ∘ hH.eigenvalues) * U.transpose := by
+      simpa [U, Matrix.star_eq_conjTranspose, Matrix.conjTranspose_eq_transpose_of_trivial,
+        Unitary.conjStarAlgAut_apply] using hspec
+    calc U.transpose * H * U
+        = U.transpose * (U * Matrix.diagonal hH.eigenvalues * U.transpose) * U := by
+            simpa using congrArg (fun M => U.transpose * M * U) hspec'
+      _ = (U.transpose * U) * Matrix.diagonal hH.eigenvalues * (U.transpose * U) := by
+            simp [Matrix.mul_assoc]
+      _ = Matrix.diagonal hH.eigenvalues := by
+            rw [hUtU, Matrix.one_mul, Matrix.mul_one]
+  refine ⟨A * U, hH.eigenvalues, ?_, ?_⟩
+  · calc (A * U).transpose * G * (A * U)
+        = U.transpose * (A.transpose * G * A) * U := by
+            simp [Matrix.transpose_mul, Matrix.mul_assoc]
+      _ = 1 := by rw [hAGA, Matrix.mul_one, hUtU]
+  · calc (A * U).transpose * F * (A * U)
+        = U.transpose * H * U := by
+            simp [H, Matrix.transpose_mul, Matrix.mul_assoc]
+      _ = Matrix.diagonal hH.eigenvalues := hUtHU
 
 private lemma integrable_pow_mul_exp_neg_sq (k : ℕ) :
     Integrable (fun x : ℝ => x ^ k * Real.exp (-x ^ 2)) := by
-  have hpos : IntegrableOn (fun x : ℝ => x ^ k * Real.exp (-x ^ 2)) (Ioi 0) := by
-    have h1 := integrableOn_rpow_mul_exp_neg_mul_sq (b := (1 : ℝ)) one_pos (s := (k : ℝ))
-      (by linarith [Nat.cast_nonneg (α := ℝ) k])
-    refine h1.congr_fun (fun x hx => ?_) measurableSet_Ioi
-    simp only [neg_mul, one_mul, Real.rpow_natCast]
-  have hneg : IntegrableOn (fun x : ℝ => x ^ k * Real.exp (-x ^ 2)) (Iic 0) := by
-    have h1 : IntegrableOn (fun x : ℝ => (-x) ^ k * Real.exp (-(-x) ^ 2)) (Ici 0) := by
-      have h2 : IntegrableOn (fun x : ℝ => x ^ k * Real.exp (-x ^ 2)) (Ici 0) := by
-        rw [integrableOn_Ici_iff_integrableOn_Ioi]
-        exact hpos
-      have h3 : (fun x : ℝ => (-x) ^ k * Real.exp (-(-x) ^ 2)) =
-          fun x : ℝ => (-1 : ℝ) ^ k * (x ^ k * Real.exp (-x ^ 2)) := by
-        ext x
-        rw [neg_sq, neg_eq_neg_one_mul, mul_pow]
+  have hdom : Integrable (fun x : ℝ =>
+      (2 ^ k * (k.factorial : ℝ)) * Real.exp (-(1 / 2 : ℝ) * x ^ 2)) :=
+    (integrable_exp_neg_mul_sq (show (0 : ℝ) < 1 / 2 by norm_num)).const_mul _
+  refine hdom.mono' (by fun_prop) (ae_of_all _ fun x => ?_)
+  rw [Real.norm_eq_abs, abs_mul, abs_pow, abs_of_pos (Real.exp_pos _)]
+  have hfac : (0 : ℝ) < k.factorial := Nat.cast_pos.mpr (Nat.factorial_pos k)
+  have hbound : |x| ^ k ≤ 2 ^ k * (k.factorial : ℝ) * Real.exp (x ^ 2 / 2) := by
+    have hpow : (x ^ 2 / 2) ^ k / (k.factorial : ℝ) ≤ Real.exp (x ^ 2 / 2) :=
+      Real.pow_div_factorial_le_exp (x ^ 2 / 2) (by positivity) k
+    have hmul : (x ^ 2 / 2) ^ k ≤ (k.factorial : ℝ) * Real.exp (x ^ 2 / 2) := by
+      have := (div_le_iff₀ hfac).mp hpow
+      linarith
+    have h2 : (x ^ 2) ^ k ≤ 2 ^ k * (k.factorial : ℝ) * Real.exp (x ^ 2 / 2) := by
+      have : (x ^ 2) ^ k = 2 ^ k * (x ^ 2 / 2) ^ k := by
+        rw [← mul_pow]
+        congr 1
         ring
-      rw [h3]
-      exact h2.const_mul ((-1 : ℝ) ^ k)
-    have hcomp := (Measure.measurePreserving_neg (volume : Measure ℝ)).integrableOn_comp_preimage
-      (Homeomorph.neg ℝ).measurableEmbedding (s := Iic (0 : ℝ))
-      (f := fun x : ℝ => x ^ k * Real.exp (-x ^ 2))
-    rw [show (fun x : ℝ => -x) ⁻¹' Iic (0 : ℝ) = Ici 0 by ext x; simp] at hcomp
-    exact hcomp.mp h1
-  rw [← integrableOn_univ, ← Iic_union_Ioi (a := (0 : ℝ))]
-  exact hneg.union hpos
+      rw [this, mul_assoc]
+      gcongr
+    by_cases hx : |x| ≤ 1
+    · have hle1 : |x| ^ k ≤ 1 := pow_le_one₀ (abs_nonneg x) hx
+      have h1 : (1 : ℝ) ≤ 2 ^ k := one_le_pow₀ (by norm_num)
+      have h2' : (1 : ℝ) ≤ (k.factorial : ℝ) := by
+        exact_mod_cast Nat.succ_le_of_lt (Nat.factorial_pos k)
+      have h3 : (1 : ℝ) ≤ Real.exp (x ^ 2 / 2) := Real.one_le_exp (by positivity)
+      have h1le : (1 : ℝ) ≤ 2 ^ k * (k.factorial : ℝ) * Real.exp (x ^ 2 / 2) := by
+        nlinarith [mul_le_mul h1 h2' (by positivity) (by positivity)]
+      linarith
+    · push Not at hx
+      have hle_sq : |x| ≤ x ^ 2 := by
+        rw [← sq_abs]
+        nlinarith
+      exact le_trans (pow_le_pow_left₀ (abs_nonneg x) hle_sq k) h2
+  have hmid : |x| ^ k * Real.exp (-(x ^ 2 / 2)) ≤ 2 ^ k * (k.factorial : ℝ) := by
+    calc |x| ^ k * Real.exp (-(x ^ 2 / 2))
+        ≤ (2 ^ k * (k.factorial : ℝ) * Real.exp (x ^ 2 / 2)) * Real.exp (-(x ^ 2 / 2)) := by
+            gcongr
+      _ = 2 ^ k * (k.factorial : ℝ) := by
+            rw [mul_assoc, ← Real.exp_add, add_neg_cancel, Real.exp_zero, mul_one]
+  calc |x| ^ k * Real.exp (-x ^ 2)
+      = (|x| ^ k * Real.exp (-(x ^ 2 / 2))) * Real.exp (-(1 / 2 : ℝ) * x ^ 2) := by
+          rw [mul_assoc, ← Real.exp_add]
+          congr 2
+          ring
+    _ ≤ (2 ^ k * (k.factorial : ℝ)) * Real.exp (-(1 / 2 : ℝ) * x ^ 2) := by
+          gcongr
 
 private lemma tendsto_pow_mul_exp_neg_sq_atTop (k : ℕ) :
     Tendsto (fun x : ℝ => x ^ k * Real.exp (-x ^ 2)) atTop (𝓝 0) := by
-  refine squeeze_zero_norm' (a := fun x : ℝ => x ^ k * Real.exp (-x)) ?_
-    (Real.tendsto_pow_mul_exp_neg_atTop_nhds_zero k)
+  have hlim : Tendsto (fun x : ℝ => ((k + 1).factorial : ℝ) / x) atTop (𝓝 0) :=
+    tendsto_const_nhds.div_atTop tendsto_id
+  refine squeeze_zero_norm' ?_ hlim
   filter_upwards [eventually_ge_atTop (1 : ℝ)] with x hx
-  have hx0 : 0 ≤ x := by linarith
-  rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
-  gcongr
-  nlinarith
+  have hx0 : 0 < x := by linarith
+  have hfac : (0 : ℝ) < (k + 1).factorial := Nat.cast_pos.mpr (Nat.factorial_pos (k + 1))
+  rw [Real.norm_eq_abs, abs_mul, abs_pow, abs_of_pos hx0, abs_of_pos (Real.exp_pos _)]
+  have hpow : (x ^ 2) ^ (k + 1) / ((k + 1).factorial : ℝ) ≤ Real.exp (x ^ 2) :=
+    Real.pow_div_factorial_le_exp (x ^ 2) (by positivity) (k + 1)
+  have hmul : (x ^ 2) ^ (k + 1) ≤ ((k + 1).factorial : ℝ) * Real.exp (x ^ 2) := by
+    have := (div_le_iff₀ hfac).mp hpow
+    linarith
+  have hxk : x ^ (k + 1) ≤ (x ^ 2) ^ (k + 1) := by
+    gcongr
+    nlinarith
+  have hle : x ^ (k + 1) ≤ ((k + 1).factorial : ℝ) * Real.exp (x ^ 2) := le_trans hxk hmul
+  rw [le_div_iff₀ hx0]
+  have h1 : x ^ k * Real.exp (-x ^ 2) * x = x ^ (k + 1) * Real.exp (-x ^ 2) := by
+    rw [pow_succ]
+    ring
+  rw [h1]
+  calc x ^ (k + 1) * Real.exp (-x ^ 2)
+      ≤ (((k + 1).factorial : ℝ) * Real.exp (x ^ 2)) * Real.exp (-x ^ 2) := by gcongr
+    _ = ((k + 1).factorial : ℝ) := by
+        rw [mul_assoc, ← Real.exp_add, add_neg_cancel, Real.exp_zero, mul_one]
 
 private lemma tendsto_pow_mul_exp_neg_sq_atBot (k : ℕ) :
     Tendsto (fun x : ℝ => x ^ k * Real.exp (-x ^ 2)) atBot (𝓝 0) := by
-  have h1 : Tendsto (fun x : ℝ => (-x) ^ k * Real.exp (-(-x) ^ 2)) atBot (𝓝 0) :=
-    (tendsto_pow_mul_exp_neg_sq_atTop k).comp tendsto_neg_atBot_atTop
-  have h2 : (fun x : ℝ => x ^ k * Real.exp (-x ^ 2)) =
-      fun x : ℝ => (-1 : ℝ) ^ k * ((-x) ^ k * Real.exp (-(-x) ^ 2)) := by
-    ext x
-    rw [neg_sq, ← mul_assoc, ← mul_pow]
-    simp
-  rw [h2]
-  simpa using h1.const_mul ((-1 : ℝ) ^ k)
+  have h := (tendsto_pow_mul_exp_neg_sq_atTop k).comp tendsto_neg_atBot_atTop
+  have hnorm : Tendsto (fun x : ℝ => ‖x ^ k * Real.exp (-x ^ 2)‖) atBot (𝓝 0) := by
+    refine h.congr' ?_
+    filter_upwards [eventually_le_atBot (0 : ℝ)] with x hx
+    simp only [Function.comp_apply, Real.norm_eq_abs, abs_mul, abs_pow,
+      abs_of_pos (Real.exp_pos _), neg_sq]
+    rw [abs_of_nonpos hx]
+  exact tendsto_zero_iff_norm_tendsto_zero.mpr hnorm
 
-private lemma integral_odd_pow_mul_exp_neg_sq (k : ℕ) :
+private lemma integral_pow_mul_exp_neg_sq_odd (k : ℕ) :
     ∫ x : ℝ, x ^ (2 * k + 1) * Real.exp (-x ^ 2) = 0 := by
-  have hneg : ∫ x : ℝ, (-x) ^ (2 * k + 1) * Real.exp (-(-x) ^ 2) =
-      ∫ x : ℝ, x ^ (2 * k + 1) * Real.exp (-x ^ 2) :=
-    (Measure.measurePreserving_neg (volume : Measure ℝ)).integral_comp
-      (Homeomorph.neg ℝ).measurableEmbedding
-      (fun x : ℝ => x ^ (2 * k + 1) * Real.exp (-x ^ 2))
-  have heq : (fun x : ℝ => (-x) ^ (2 * k + 1) * Real.exp (-(-x) ^ 2)) =
-      fun x : ℝ => -(x ^ (2 * k + 1) * Real.exp (-x ^ 2)) := by
-    ext x
-    rw [neg_sq, Odd.neg_pow ⟨k, rfl⟩]
-    ring
-  rw [heq, integral_neg] at hneg
+  have h := integral_neg_eq_self (μ := (volume : Measure ℝ))
+    (fun x : ℝ => x ^ (2 * k + 1) * Real.exp (-x ^ 2))
+  have hneg : ∀ x : ℝ, (-x) ^ (2 * k + 1) * Real.exp (-(-x) ^ 2) =
+      -(x ^ (2 * k + 1) * Real.exp (-x ^ 2)) := by
+    intro x
+    rw [Odd.neg_pow ⟨k, rfl⟩, neg_sq, neg_mul]
+  simp_rw [hneg, integral_neg] at h
   linarith
 
-private lemma integral_even_pow_mul_exp_neg_sq (j : ℕ) :
+private lemma integral_pow_mul_exp_neg_sq_even (j : ℕ) :
     ∫ x : ℝ, x ^ (2 * j) * Real.exp (-x ^ 2) =
       Real.sqrt Real.pi * (∏ i ∈ Finset.range j, (2 * (i : ℝ) + 1)) / (2 : ℝ) ^ j := by
   induction j with
   | zero =>
-    simp only [mul_zero, pow_zero, one_mul, Finset.range_zero, Finset.prod_empty, mul_one, div_one]
-    simpa only [neg_mul, one_mul, div_one] using integral_gaussian (1 : ℝ)
+    simpa [one_mul] using integral_gaussian (1 : ℝ)
   | succ j ih =>
-    let F : ℝ → ℝ := fun x => -(1 / 2 : ℝ) * x ^ (2 * j + 1) * Real.exp (-x ^ 2)
-    let F' : ℝ → ℝ := fun x =>
-      x ^ (2 * (j + 1)) * Real.exp (-x ^ 2) -
-        ((2 * (j : ℝ) + 1) / 2) * (x ^ (2 * j) * Real.exp (-x ^ 2))
-    have hderiv : ∀ x : ℝ, HasDerivAt F (F' x) x := by
+    have hderiv : ∀ x : ℝ, HasDerivAt
+        (fun t : ℝ => -(1 / 2 : ℝ) * (t ^ (2 * j + 1) * Real.exp (-t ^ 2)))
+        (x ^ (2 * (j + 1)) * Real.exp (-x ^ 2) -
+          ((2 * (j : ℝ) + 1) / 2) * (x ^ (2 * j) * Real.exp (-x ^ 2))) x := by
       intro x
-      have h1 : HasDerivAt (fun t : ℝ => -(1 / 2 : ℝ) * t ^ (2 * j + 1))
-          (-(1 / 2 : ℝ) * ((2 * j + 1 : ℕ) * x ^ (2 * j))) x := by
-        simpa using (hasDerivAt_pow (2 * j + 1) x).const_mul (-(1 / 2 : ℝ))
+      have h1 : HasDerivAt (fun t : ℝ => t ^ (2 * j + 1)) ((2 * j + 1 : ℕ) * x ^ (2 * j)) x := by
+        simpa using hasDerivAt_pow (2 * j + 1) x
       have h2 : HasDerivAt (fun t : ℝ => Real.exp (-t ^ 2))
-          (Real.exp (-x ^ 2) * (-2 * x)) x := by
-        have hsq0 : HasDerivAt (fun t : ℝ => t ^ 2) (2 * x) x := by
-          simpa using hasDerivAt_pow 2 x
-        have hsq : HasDerivAt (fun t : ℝ => -t ^ 2) (-2 * x) x := by
-          have := hsq0.neg
-          simpa [Pi.neg_def, neg_mul] using this
+          (Real.exp (-x ^ 2) * (-(2 * x))) x := by
+        have hsq : HasDerivAt (fun t : ℝ => -t ^ 2) (-(2 * x)) x :=
+          ((hasDerivAt_pow 2 x).neg).congr_deriv (by simp)
         exact hsq.exp
-      have hmul : HasDerivAt F
-          (-(1 / 2 : ℝ) * ((2 * j + 1 : ℕ) * x ^ (2 * j)) * Real.exp (-x ^ 2) +
-            -(1 / 2 : ℝ) * x ^ (2 * j + 1) * (Real.exp (-x ^ 2) * (-2 * x))) x :=
-        h1.mul h2
-      refine hmul.congr_deriv ?_
-      dsimp only [F']
-      have hpow : x ^ (2 * (j + 1)) = x ^ (2 * j + 1) * x := by
-        rw [show 2 * (j + 1) = (2 * j + 1) + 1 by omega, pow_succ]
-      rw [hpow]
+      have h3 : HasDerivAt (fun t : ℝ => -(1 / 2 : ℝ) * (t ^ (2 * j + 1) * Real.exp (-t ^ 2)))
+          (-(1 / 2 : ℝ) * (((2 * j + 1 : ℕ) * x ^ (2 * j)) * Real.exp (-x ^ 2) +
+            x ^ (2 * j + 1) * (Real.exp (-x ^ 2) * -(2 * x)))) x :=
+        (h1.mul h2).const_mul (-(1 / 2 : ℝ))
+      refine h3.congr_deriv ?_
+      rw [show 2 * (j + 1) = (2 * j + 1) + 1 by omega, pow_succ]
       push_cast
       ring
-    have hintF' : Integrable F' :=
+    have hint : Integrable (fun x : ℝ =>
+        x ^ (2 * (j + 1)) * Real.exp (-x ^ 2) -
+          ((2 * (j : ℝ) + 1) / 2) * (x ^ (2 * j) * Real.exp (-x ^ 2))) :=
       (integrable_pow_mul_exp_neg_sq (2 * (j + 1))).sub
-        ((integrable_pow_mul_exp_neg_sq (2 * j)).const_mul ((2 * (j : ℝ) + 1) / 2))
-    have htop : Tendsto F atTop (𝓝 0) := by
-      have h := (tendsto_pow_mul_exp_neg_sq_atTop (2 * j + 1)).const_mul (-(1 / 2 : ℝ))
-      simpa only [F, mul_zero, mul_assoc] using h
-    have hbot : Tendsto F atBot (𝓝 0) := by
-      have h := (tendsto_pow_mul_exp_neg_sq_atBot (2 * j + 1)).const_mul (-(1 / 2 : ℝ))
-      simpa only [F, mul_zero, mul_assoc] using h
-    have hzero : ∫ x : ℝ, F' x = 0 := by
-      simpa only [sub_self] using integral_of_hasDerivAt_of_tendsto hderiv hintF' hbot htop
-    have hsplit : ∫ x : ℝ, F' x =
-        (∫ x : ℝ, x ^ (2 * (j + 1)) * Real.exp (-x ^ 2)) -
-          ((2 * (j : ℝ) + 1) / 2) * ∫ x : ℝ, x ^ (2 * j) * Real.exp (-x ^ 2) := by
-      dsimp only [F']
-      rw [integral_sub (integrable_pow_mul_exp_neg_sq (2 * (j + 1)))
-          ((integrable_pow_mul_exp_neg_sq (2 * j)).const_mul _), integral_const_mul]
+        ((integrable_pow_mul_exp_neg_sq (2 * j)).const_mul _)
+    have htop : Tendsto (fun t : ℝ => -(1 / 2 : ℝ) * (t ^ (2 * j + 1) * Real.exp (-t ^ 2)))
+        atTop (𝓝 0) := by
+      simpa using (tendsto_pow_mul_exp_neg_sq_atTop (2 * j + 1)).const_mul (-(1 / 2 : ℝ))
+    have hbot : Tendsto (fun t : ℝ => -(1 / 2 : ℝ) * (t ^ (2 * j + 1) * Real.exp (-t ^ 2)))
+        atBot (𝓝 0) := by
+      simpa using (tendsto_pow_mul_exp_neg_sq_atBot (2 * j + 1)).const_mul (-(1 / 2 : ℝ))
+    have h0 := integral_of_hasDerivAt_of_tendsto hderiv hint hbot htop
+    rw [sub_self, integral_sub (integrable_pow_mul_exp_neg_sq _)
+      ((integrable_pow_mul_exp_neg_sq _).const_mul _), integral_const_mul] at h0
     have hstep : ∫ x : ℝ, x ^ (2 * (j + 1)) * Real.exp (-x ^ 2) =
         ((2 * (j : ℝ) + 1) / 2) * ∫ x : ℝ, x ^ (2 * j) * Real.exp (-x ^ 2) := by
       linarith
     rw [hstep, ih, Finset.prod_range_succ, pow_succ]
     ring
 
-private lemma integrable_pow_mul_exp_shifted (m : ℕ) (c : ℝ) :
+private lemma integrable_pow_mul_shifted_gaussian (m : ℕ) (c : ℝ) :
     Integrable (fun u : ℝ => u ^ m * Real.exp (-u ^ 2 + c * u)) := by
-  have hshift : (fun v : ℝ => (v + c / 2) ^ m * Real.exp (-(v + c / 2) ^ 2 + c * (v + c / 2))) =
-      fun v : ℝ => Real.exp (c ^ 2 / 4) *
+  have hshift : Integrable (fun v : ℝ => (v + c / 2) ^ m * Real.exp (-v ^ 2 + c ^ 2 / 4)) := by
+    have hexp : ∀ v : ℝ, (v + c / 2) ^ m * Real.exp (-v ^ 2 + c ^ 2 / 4) =
         ∑ r ∈ Finset.range (m + 1),
-          ((m.choose r : ℝ) * (c / 2) ^ (m - r)) * (v ^ r * Real.exp (-v ^ 2)) := by
-    ext v
-    have hexp : -(v + c / 2) ^ 2 + c * (v + c / 2) = c ^ 2 / 4 + (-v ^ 2) := by ring
-    rw [hexp, Real.exp_add, add_pow, Finset.sum_mul, Finset.mul_sum]
-    congr 1
-    ext r
-    ring
-  have hint_shift : Integrable (fun v : ℝ =>
-      (v + c / 2) ^ m * Real.exp (-(v + c / 2) ^ 2 + c * (v + c / 2))) := by
-    rw [hshift]
-    refine Integrable.const_mul ?_ (Real.exp (c ^ 2 / 4))
-    refine integrable_finsetSum _ fun r _ => ?_
-    exact (integrable_pow_mul_exp_neg_sq r).const_mul _
-  exact ((measurePreserving_add_right (volume : Measure ℝ) (c / 2)).integrable_comp_emb
-    (Homeomorph.addRight (c / 2)).measurableEmbedding
-    (g := fun u : ℝ => u ^ m * Real.exp (-u ^ 2 + c * u))).mp hint_shift
+          ((m.choose r : ℝ) * (c / 2) ^ (m - r) * Real.exp (c ^ 2 / 4)) *
+            (v ^ r * Real.exp (-v ^ 2)) := by
+      intro v
+      rw [add_pow, Real.exp_add, Finset.sum_mul]
+      refine Finset.sum_congr rfl fun r _ => ?_
+      ring
+    simp_rw [hexp]
+    exact integrable_finsetSum _ fun r _ => (integrable_pow_mul_exp_neg_sq r).const_mul _
+  have hcomp := hshift.comp_sub_right (c / 2)
+  refine hcomp.congr (ae_of_all _ fun u => ?_)
+  dsimp only
+  have h1 : u - c / 2 + c / 2 = u := by ring
+  have h2 : -(u - c / 2) ^ 2 + c ^ 2 / 4 = -u ^ 2 + c * u := by ring
+  rw [h1, h2]
 
-private lemma integral_even_pow_mul_exp_shifted (m : ℕ) (c : ℝ) :
-    ∫ u : ℝ, u ^ (2 * m) * Real.exp (-u ^ 2 + c * u) =
-      OMA.S_mo_423852.gaussianMomentEven m c := by
-  rw [← integral_add_right_eq_self
-    (fun u : ℝ => u ^ (2 * m) * Real.exp (-u ^ 2 + c * u)) (c / 2)]
-  have hshift : (fun v : ℝ =>
-      (v + c / 2) ^ (2 * m) * Real.exp (-(v + c / 2) ^ 2 + c * (v + c / 2))) =
-      fun v : ℝ => Real.exp (c ^ 2 / 4) *
+private lemma integral_shifted_gaussian_even (m : ℕ) (c : ℝ) :
+    ∫ u : ℝ, u ^ (2 * m) * Real.exp (-u ^ 2 + c * u) = gaussianMomentEven m c := by
+  have hshift := integral_add_right_eq_self (μ := (volume : Measure ℝ))
+    (fun u : ℝ => u ^ (2 * m) * Real.exp (-u ^ 2 + c * u)) (c / 2)
+  rw [← hshift]
+  have hrew : ∀ v : ℝ,
+      (v + c / 2) ^ (2 * m) * Real.exp (-(v + c / 2) ^ 2 + c * (v + c / 2)) =
         ∑ r ∈ Finset.range (2 * m + 1),
-          ((2 * m).choose r : ℝ) * (c / 2) ^ (2 * m - r) * (v ^ r * Real.exp (-v ^ 2)) := by
-    ext v
-    have hexp : -(v + c / 2) ^ 2 + c * (v + c / 2) = c ^ 2 / 4 + (-v ^ 2) := by ring
-    rw [hexp, Real.exp_add, add_pow, Finset.sum_mul, Finset.mul_sum]
-    congr 1
-    ext r
+          (Real.exp (c ^ 2 / 4) * ((2 * m).choose r : ℝ) * (c / 2) ^ (2 * m - r)) *
+            (v ^ r * Real.exp (-v ^ 2)) := by
+    intro v
+    have hq : -(v + c / 2) ^ 2 + c * (v + c / 2) = -v ^ 2 + c ^ 2 / 4 := by ring
+    rw [hq, Real.exp_add, add_pow, Finset.sum_mul]
+    refine Finset.sum_congr rfl fun r _ => ?_
     ring
-  rw [hshift, integral_const_mul, integral_finsetSum]
-  swap
-  · intro r _
-    exact (integrable_pow_mul_exp_neg_sq r).const_mul _
+  simp_rw [hrew]
+  rw [integral_finsetSum _ fun r _ => (integrable_pow_mul_exp_neg_sq r).const_mul _]
   simp_rw [integral_const_mul]
-  let g : ℕ → ℝ := fun r =>
-    ((2 * m).choose r : ℝ) * (c / 2) ^ (2 * m - r) * ∫ x : ℝ, x ^ r * Real.exp (-x ^ 2)
-  change Real.exp (c ^ 2 / 4) * ∑ r ∈ Finset.range (2 * m + 1), g r = _
-  have hsum_even : ∑ r ∈ Finset.range (2 * m + 1), g r =
-      ∑ j ∈ Finset.range (m + 1), g (2 * j) := by
-    rw [← Finset.sum_filter_add_sum_filter_not (Finset.range (2 * m + 1)) Even]
-    have hodd : ∑ r ∈ (Finset.range (2 * m + 1)).filter (fun r => ¬ Even r), g r = 0 := by
-      refine Finset.sum_eq_zero fun r hr => ?_
-      rw [Finset.mem_filter] at hr
-      obtain ⟨k, rfl⟩ := Nat.not_even_iff_odd.mp hr.2
-      simp only [g, integral_odd_pow_mul_exp_neg_sq k, mul_zero]
-    rw [hodd, add_zero]
-    refine (Finset.sum_bij (fun j _ => 2 * j) ?_ ?_ ?_ (fun _ _ => rfl)).symm
-    · intro j hj
-      rw [Finset.mem_range] at hj
-      rw [Finset.mem_filter, Finset.mem_range]
-      exact ⟨by omega, even_two_mul j⟩
-    · intro j₁ _ j₂ _ h
-      omega
-    · intro r hr
-      rw [Finset.mem_filter, Finset.mem_range] at hr
-      obtain ⟨j, rfl⟩ := hr.2
-      refine ⟨j, Finset.mem_range.mpr (by omega), by omega⟩
-  rw [hsum_even]
-  unfold OMA.S_mo_423852.gaussianMomentEven
-  rw [mul_comm (Real.sqrt Real.pi) (Real.exp (c ^ 2 / 4)), mul_assoc]
-  congr 1
-  rw [Finset.mul_sum]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  dsimp only [g]
-  rw [integral_even_pow_mul_exp_neg_sq j]
-  have hexp : 2 * m - 2 * j = 2 * (m - j) := by omega
-  rw [hexp]
+  have hsplit : ∀ (M : ℕ) (f : ℕ → ℝ), (∀ k, f (2 * k + 1) = 0) →
+      ∑ r ∈ Finset.range (2 * M + 1), f r = ∑ j ∈ Finset.range (M + 1), f (2 * j) := by
+    intro M f hodd
+    induction M with
+    | zero => simp
+    | succ M' ih =>
+      rw [show 2 * (M' + 1) + 1 = (2 * M' + 1) + 2 by omega,
+        Finset.sum_range_succ, Finset.sum_range_succ, hodd M', add_zero, ih,
+        show 2 * M' + 2 = 2 * (M' + 1) by omega]
+      simp only [Finset.sum_range_succ]
+  rw [hsplit m _ (fun k => by rw [integral_pow_mul_exp_neg_sq_odd k, mul_zero])]
+  simp_rw [integral_pow_mul_exp_neg_sq_even]
+  simp only [gaussianMomentEven, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun j hj => ?_
+  have hle : j ≤ m := Nat.lt_succ_iff.mp (Finset.mem_range.mp hj)
+  rw [show 2 * m - 2 * j = 2 * (m - j) by omega]
   ring
 
-private lemma posDef_fin2_props {G : Matrix (Fin 2) (Fin 2) ℝ} (hG : G.PosDef) :
-    G 1 0 = G 0 1 ∧ 0 < G 0 0 ∧ 0 < G.det := by
-  rw [Matrix.posDef_iff_dotProduct_mulVec] at hG
-  rcases hG with ⟨hH, hpos⟩
-  have hsym : G 1 0 = G 0 1 := by
-    have := congr_fun (congr_fun hH 0) 1
-    simpa [Matrix.conjTranspose] using this
-  have h00 : 0 < G 0 0 := by
-    have hv : (![1, 0] : Fin 2 → ℝ) ≠ 0 := by
-      intro h
-      have := congr_fun h 0
-      norm_num at this
-    have hq := hpos hv
-    simpa [dotProduct, Matrix.mulVec, Fin.sum_univ_two] using hq
-  have hdet : 0 < G.det := by
-    have hv : (![-G 0 1, G 0 0] : Fin 2 → ℝ) ≠ 0 := by
-      intro h
-      have := congr_fun h 1
-      simp at this
-      linarith
-    have hq := hpos hv
-    have hq' : 0 < G 0 0 * (G 0 0 * G 1 1 - G 0 1 * G 0 1) := by
-      have : dotProduct (star (![-G 0 1, G 0 0] : Fin 2 → ℝ)) (G.mulVec ![-G 0 1, G 0 0]) =
-          G 0 0 * (G 0 0 * G 1 1 - G 0 1 * G 0 1) := by
-        simp only [dotProduct, Matrix.mulVec, Fin.sum_univ_two, star_trivial,
-          Matrix.cons_val_zero, Matrix.cons_val_one, hsym]
-        ring
-      linarith
-    have hdet_eq : G.det = G 0 0 * G 1 1 - G 0 1 * G 0 1 := by
-      rw [Matrix.det_fin_two, hsym]
-    rw [hdet_eq]
-    nlinarith
-  exact ⟨hsym, h00, hdet⟩
-
-private lemma exists_orthog_diag_fin2 {A : Matrix (Fin 2) (Fin 2) ℝ} (hA : A.IsSymm) :
-    ∃ (Q : Matrix (Fin 2) (Fin 2) ℝ) (lam : Fin 2 → ℝ),
-      Q.transpose * Q = 1 ∧ Q.transpose * A * Q = Matrix.diagonal lam := by
-  have hsym : A 1 0 = A 0 1 := by
-    have := congr_fun (congr_fun hA 0) 1
-    simpa [Matrix.transpose] using this
-  let p : ℝ := A 0 0
-  let q : ℝ := A 0 1
-  let r : ℝ := A 1 1
-  by_cases hq : q = 0
-  · refine ⟨1, ![p, r], by simp, ?_⟩
-    ext i j
-    fin_cases i <;> fin_cases j <;> simp [p, q, r, hsym, hq]
-  · let R : ℝ := Real.sqrt ((p - r) ^ 2 + 4 * q ^ 2)
-    have hR2 : R ^ 2 = (p - r) ^ 2 + 4 * q ^ 2 :=
-      Real.sq_sqrt (by positivity)
-    have hR_pos : 0 < R := Real.sqrt_pos.mpr (by nlinarith [sq_pos_of_ne_zero hq])
-    let u : ℝ := (p - r) / R
-    have hu_sq : u ^ 2 + (2 * q / R) ^ 2 = 1 := by
-      dsimp only [u]
-      field_simp [hR_pos.ne']
-      linarith [hR2]
-    have hu_le : |u| ≤ 1 := by
-      have hsq : u ^ 2 ≤ 1 := by nlinarith [sq_nonneg (2 * q / R)]
-      exact abs_le.mpr ⟨by nlinarith, by nlinarith⟩
-    have hu1 : 0 ≤ (1 + u) / 2 := by linarith [(abs_le.mp hu_le).1]
-    have hu2 : 0 ≤ (1 - u) / 2 := by linarith [(abs_le.mp hu_le).2]
-    let sgn : ℝ := if 0 ≤ q then 1 else -1
-    have hsgn2 : sgn ^ 2 = 1 := by dsimp only [sgn]; split_ifs <;> norm_num
-    have hsgn_abs : sgn * |q| = q := by
-      dsimp only [sgn]
-      split_ifs with h
-      · rw [one_mul, abs_of_nonneg h]
-      · push Not at h
-        rw [abs_of_neg h]
-        ring
-    let c : ℝ := Real.sqrt ((1 + u) / 2)
-    let s : ℝ := sgn * Real.sqrt ((1 - u) / 2)
-    have hc2 : c ^ 2 = (1 + u) / 2 := Real.sq_sqrt hu1
-    have hs2 : s ^ 2 = (1 - u) / 2 := by
-      dsimp only [s]
-      rw [mul_pow, hsgn2, one_mul, Real.sq_sqrt hu2]
-    have hcs1 : c ^ 2 + s ^ 2 = 1 := by linarith
-    have hcs_sub : c ^ 2 - s ^ 2 = u := by linarith
-    have h2cs : 2 * c * s = 2 * q / R := by
-      have hprod : Real.sqrt ((1 + u) / 2) * Real.sqrt ((1 - u) / 2) = |q| / R := by
-        rw [← Real.sqrt_mul hu1]
-        have hinner : (1 + u) / 2 * ((1 - u) / 2) = (|q| / R) ^ 2 := by
-          have : 1 - u ^ 2 = (2 * q / R) ^ 2 := by linarith [hu_sq]
-          calc (1 + u) / 2 * ((1 - u) / 2) = (1 - u ^ 2) / 4 := by ring
-            _ = (2 * q / R) ^ 2 / 4 := by rw [this]
-            _ = (q / R) ^ 2 := by ring
-            _ = (|q| / R) ^ 2 := by rw [div_pow, div_pow, sq_abs]
-        rw [hinner, Real.sqrt_sq (by positivity)]
-      dsimp only [c, s]
-      calc 2 * Real.sqrt ((1 + u) / 2) * (sgn * Real.sqrt ((1 - u) / 2))
-          = 2 * sgn * (Real.sqrt ((1 + u) / 2) * Real.sqrt ((1 - u) / 2)) := by ring
-        _ = 2 * sgn * (|q| / R) := by rw [hprod]
-        _ = 2 * (sgn * |q|) / R := by ring
-        _ = 2 * q / R := by rw [hsgn_abs]
-    have hoff : (r - p) * (c * s) + q * (c ^ 2 - s ^ 2) = 0 := by
-      have hcs : c * s = q / R := by
-        have h2 : 2 * (c * s) = 2 * (q / R) := by
-          rw [← mul_assoc, h2cs]
-          ring
-        linarith
-      rw [hcs, hcs_sub]
-      dsimp only [u]
-      ring
-    let Q : Matrix (Fin 2) (Fin 2) ℝ := ![![c, -s], ![s, c]]
-    let l0 : ℝ := p * c ^ 2 + 2 * q * c * s + r * s ^ 2
-    let l1 : ℝ := p * s ^ 2 - 2 * q * c * s + r * c ^ 2
-    refine ⟨Q, ![l0, l1], ?_, ?_⟩
-    · ext i j
-      simp only [Matrix.mul_apply, Matrix.transpose_apply, Fin.sum_univ_two]
-      fin_cases i <;> fin_cases j <;> simp [Q] <;> linarith [hcs1]
-    · ext i j
-      simp only [Matrix.mul_apply, Matrix.transpose_apply, Fin.sum_univ_two]
-      fin_cases i <;> fin_cases j <;> simp [Q, l0, l1, p, q, r, hsym] <;> linarith [hoff]
-
-private lemma exists_simul_diag_fin2 {G F : Matrix (Fin 2) (Fin 2) ℝ}
-    (hG : G.PosDef) (hF : F.IsSymm) :
-    ∃ (P : Matrix (Fin 2) (Fin 2) ℝ) (lam : Fin 2 → ℝ),
-      P.transpose * G * P = 1 ∧ P.transpose * F * P = Matrix.diagonal lam := by
-  obtain ⟨hsymG, h00, hdet⟩ := posDef_fin2_props hG
-  let a : ℝ := G 0 0
-  let b : ℝ := G 0 1
-  let d : ℝ := G.det
-  have ha_pos : 0 < a := h00
-  have hd_pos : 0 < d := hdet
-  have hdet_eq : a * G 1 1 - b ^ 2 = d := by
-    dsimp only [a, b, d]
-    rw [Matrix.det_fin_two, hsymG]
-    ring
-  let s00 : ℝ := 1 / Real.sqrt a
-  let s01 : ℝ := -b / Real.sqrt (a * d)
-  let s11 : ℝ := Real.sqrt (a / d)
-  let S : Matrix (Fin 2) (Fin 2) ℝ := ![![s00, s01], ![0, s11]]
-  have hS_G : S.transpose * G * S = 1 := by
-    have hsa : Real.sqrt a ≠ 0 := (Real.sqrt_pos.mpr ha_pos).ne'
-    have hsd : Real.sqrt d ≠ 0 := (Real.sqrt_pos.mpr hd_pos).ne'
-    have hsad : Real.sqrt (a * d) = Real.sqrt a * Real.sqrt d := Real.sqrt_mul ha_pos.le d
-    have hsad' : Real.sqrt (a / d) = Real.sqrt a / Real.sqrt d := Real.sqrt_div ha_pos.le d
-    have hsqa : Real.sqrt (G 0 0) ^ 2 = G 0 0 := Real.sq_sqrt ha_pos.le
-    have hsqd : Real.sqrt G.det ^ 2 = G.det := Real.sq_sqrt hd_pos.le
-    ext i j
-    simp only [Matrix.mul_apply, Matrix.transpose_apply, Fin.sum_univ_two]
-    fin_cases i <;> fin_cases j <;>
-      simp [S, s00, s01, s11, hsad, hsad', hsymG, a, b, d]
-    · field_simp [hsa]
-      rw [hsqa]
-    · field_simp [hsa, hsd]
-      rw [hsqa]
-      ring
-    · left
-      field_simp [hsa, hsd]
-      rw [hsqa]
-      ring
-    · field_simp [hsa, hsd]
-      rw [hsqa, hsqd]
-      dsimp only [a, b, d] at hdet_eq
-      linear_combination G 0 0 * hdet_eq
-  have hA_symm : (S.transpose * F * S).IsSymm := by
-    rw [Matrix.IsSymm, Matrix.transpose_mul, Matrix.transpose_mul, Matrix.transpose_transpose,
-      hF.eq, Matrix.mul_assoc]
-  obtain ⟨Q, lam, hQ_orth, hQ_diag⟩ := exists_orthog_diag_fin2 hA_symm
-  refine ⟨S * Q, lam, ?_, ?_⟩
-  · calc (S * Q).transpose * G * (S * Q)
-        = Q.transpose * (S.transpose * G * S) * Q := by
-          simp only [Matrix.transpose_mul, Matrix.mul_assoc]
-      _ = Q.transpose * 1 * Q := by rw [hS_G]
-      _ = 1 := by simpa only [Matrix.mul_one] using hQ_orth
-  · calc (S * Q).transpose * F * (S * Q)
-        = Q.transpose * (S.transpose * F * S) * Q := by
-          simp only [Matrix.transpose_mul, Matrix.mul_assoc]
-      _ = Matrix.diagonal lam := hQ_diag
-
-private lemma integral_comp_mulVec_fin2
-    (P : Matrix (Fin 2) (Fin 2) ℝ) (hP : P.det ≠ 0) (Φ : (Fin 2 → ℝ) → ℝ) :
-    ∫ x : Fin 2 → ℝ, Φ x = |P.det| * ∫ u : Fin 2 → ℝ, Φ (P.mulVec u) := by
-  let L : (Fin 2 → ℝ) →ₗ[ℝ] (Fin 2 → ℝ) := Matrix.toLin' P
-  have hLdet : LinearMap.det L = P.det := LinearMap.det_toLin' P
-  have hLne : LinearMap.det L ≠ 0 := hLdet ▸ hP
-  let e : (Fin 2 → ℝ) ≃ᵐ (Fin 2 → ℝ) :=
-    (L.equivOfDetNeZero hLne).toContinuousLinearEquiv.toHomeomorph.toMeasurableEquiv
-  have he_apply : ∀ u, e u = P.mulVec u := fun _ => rfl
-  have hmap : Measure.map e (volume : Measure (Fin 2 → ℝ)) =
-      ENNReal.ofReal |(P.det)⁻¹| • (volume : Measure (Fin 2 → ℝ)) := by
-    have hfun : (e : (Fin 2 → ℝ) → (Fin 2 → ℝ)) = (L : (Fin 2 → ℝ) → (Fin 2 → ℝ)) := rfl
-    rw [hfun]
-    have h := Measure.map_linearMap_addHaar_eq_smul_addHaar (volume : Measure (Fin 2 → ℝ)) hLne
-    simpa only [hLdet] using h
-  have hint : ∫ u : Fin 2 → ℝ, Φ (P.mulVec u) = |(P.det)⁻¹| * ∫ x : Fin 2 → ℝ, Φ x := by
-    calc ∫ u : Fin 2 → ℝ, Φ (P.mulVec u)
-        = ∫ u : Fin 2 → ℝ, Φ (e u) := rfl
-      _ = ∫ x : Fin 2 → ℝ, Φ x ∂(Measure.map e volume) := (integral_map_equiv e Φ).symm
-      _ = ∫ x : Fin 2 → ℝ, Φ x ∂(ENNReal.ofReal |(P.det)⁻¹| • volume) := by rw [hmap]
-      _ = |(P.det)⁻¹| * ∫ x : Fin 2 → ℝ, Φ x := by
-        rw [integral_smul_measure, ENNReal.toReal_ofReal (abs_nonneg _), smul_eq_mul]
-  rw [hint, ← mul_assoc, abs_inv, mul_inv_cancel₀ (abs_ne_zero.mpr hP), one_mul]
-
-private lemma gaussian_integral_eval
-    (G F P : Matrix (Fin 2) (Fin 2) ℝ) (lam h : Fin 2 → ℝ) (n : ℕ)
-    (hG : G.PosDef)
-    (hPG : P.transpose * G * P = 1)
-    (hPF : P.transpose * F * P = Matrix.diagonal lam) :
-    ∫ x : Fin 2 → ℝ,
-        (dotProduct x (F.mulVec x)) ^ n *
-          Real.exp (-dotProduct x (G.mulVec x) + dotProduct x h) =
-      (1 / Real.sqrt G.det) *
-        ∑ k ∈ Finset.range (n + 1),
-          (n.choose k : ℝ) * (lam 0) ^ k * (lam 1) ^ (n - k) *
-            OMA.S_mo_423852.gaussianMomentEven k ((P.transpose.mulVec h) 0) *
-            OMA.S_mo_423852.gaussianMomentEven (n - k) ((P.transpose.mulVec h) 1) := by
-  obtain ⟨_, _, hGdet_pos⟩ := posDef_fin2_props hG
-  have hPdet_sq : P.det ^ 2 * G.det = 1 := by
-    have hdet := congr_arg Matrix.det hPG
-    rw [Matrix.det_mul, Matrix.det_mul, Matrix.det_transpose, Matrix.det_one] at hdet
-    linarith [hdet]
-  have hPdet_ne : P.det ≠ 0 := by
-    intro h0
-    rw [h0, zero_pow two_ne_zero, zero_mul] at hPdet_sq
-    norm_num at hPdet_sq
-  have hPdet_abs : |P.det| = 1 / Real.sqrt G.det := by
-    have h1 : |P.det| ^ 2 = (1 / Real.sqrt G.det) ^ 2 := by
-      rw [sq_abs, div_pow, one_pow, Real.sq_sqrt hGdet_pos.le]
-      field_simp [hGdet_pos.ne']
-      linarith [hPdet_sq]
-    have hpos_rhs : 0 ≤ 1 / Real.sqrt G.det := by positivity
-    nlinarith [abs_nonneg P.det]
-  rw [integral_comp_mulVec_fin2 P hPdet_ne, hPdet_abs]
-  congr 1
-  let c : Fin 2 → ℝ := P.transpose.mulVec h
-  have hintegrand : (fun u : Fin 2 → ℝ =>
-      (dotProduct (P.mulVec u) (F.mulVec (P.mulVec u))) ^ n *
-        Real.exp (-dotProduct (P.mulVec u) (G.mulVec (P.mulVec u)) +
-          dotProduct (P.mulVec u) h)) =
-      fun u : Fin 2 → ℝ =>
-        ∑ k ∈ Finset.range (n + 1),
-          ((n.choose k : ℝ) * (lam 0) ^ k * (lam 1) ^ (n - k)) *
-            (((u 0) ^ (2 * k) * Real.exp (-(u 0) ^ 2 + c 0 * u 0)) *
-             ((u 1) ^ (2 * (n - k)) * Real.exp (-(u 1) ^ 2 + c 1 * u 1))) := by
-    ext u
-    have hquadF : dotProduct (P.mulVec u) (F.mulVec (P.mulVec u)) =
-        lam 0 * (u 0) ^ 2 + lam 1 * (u 1) ^ 2 := by
-      have h1 : dotProduct (P.mulVec u) (F.mulVec (P.mulVec u)) =
-          dotProduct u ((P.transpose * F * P).mulVec u) := by
-        calc dotProduct (P.mulVec u) (F.mulVec (P.mulVec u))
-            = dotProduct (Matrix.vecMul u P.transpose) (F.mulVec (P.mulVec u)) := by
-              rw [Matrix.vecMul_transpose]
-          _ = dotProduct u (P.transpose.mulVec (F.mulVec (P.mulVec u))) := by
-              rw [← Matrix.dotProduct_mulVec]
-          _ = dotProduct u ((P.transpose * F * P).mulVec u) := by
-              rw [Matrix.mulVec_mulVec, Matrix.mulVec_mulVec, Matrix.mul_assoc]
-      rw [h1, hPF]
-      simp only [dotProduct, Matrix.mulVec_diagonal, Fin.sum_univ_two]
-      ring
-    have hquadG : dotProduct (P.mulVec u) (G.mulVec (P.mulVec u)) =
-        (u 0) ^ 2 + (u 1) ^ 2 := by
-      have h1 : dotProduct (P.mulVec u) (G.mulVec (P.mulVec u)) =
-          dotProduct u ((P.transpose * G * P).mulVec u) := by
-        calc dotProduct (P.mulVec u) (G.mulVec (P.mulVec u))
-            = dotProduct (Matrix.vecMul u P.transpose) (G.mulVec (P.mulVec u)) := by
-              rw [Matrix.vecMul_transpose]
-          _ = dotProduct u (P.transpose.mulVec (G.mulVec (P.mulVec u))) := by
-              rw [← Matrix.dotProduct_mulVec]
-          _ = dotProduct u ((P.transpose * G * P).mulVec u) := by
-              rw [Matrix.mulVec_mulVec, Matrix.mulVec_mulVec, Matrix.mul_assoc]
-      rw [h1, hPG]
-      simp only [dotProduct, Matrix.one_mulVec, Fin.sum_univ_two]
-      ring
-    have hlin : dotProduct (P.mulVec u) h = c 0 * u 0 + c 1 * u 1 := by
-      have : dotProduct (P.mulVec u) h = dotProduct u c := by
-        dsimp only [c]
-        rw [← Matrix.vecMul_transpose P u, ← Matrix.dotProduct_mulVec]
-      rw [this]
-      simp only [dotProduct, Fin.sum_univ_two]
-      ring
-    rw [hquadF, hquadG, hlin, add_pow, Finset.sum_mul]
-    refine Finset.sum_congr rfl fun k _ => ?_
-    have hexp : -((u 0) ^ 2 + (u 1) ^ 2) + (c 0 * u 0 + c 1 * u 1) =
-        (-(u 0) ^ 2 + c 0 * u 0) + (-(u 1) ^ 2 + c 1 * u 1) := by ring
-    rw [hexp, Real.exp_add, mul_pow, mul_pow, ← pow_mul, ← pow_mul]
-    ring
-  rw [hintegrand, integral_finsetSum]
-  swap
-  · intro k _
-    have hprod : Integrable (fun z : ℝ × ℝ =>
-        (z.1 ^ (2 * k) * Real.exp (-z.1 ^ 2 + c 0 * z.1)) *
-        (z.2 ^ (2 * (n - k)) * Real.exp (-z.2 ^ 2 + c 1 * z.2)))
-        ((volume : Measure ℝ).prod (volume : Measure ℝ)) :=
-      (integrable_pow_mul_exp_shifted (2 * k) (c 0)).mul_prod
-        (integrable_pow_mul_exp_shifted (2 * (n - k)) (c 1))
-    have hmp := (volume_preserving_finTwoArrow ℝ).integrable_comp_emb
-      (MeasurableEquiv.finTwoArrow (α := ℝ)).measurableEmbedding
-      (g := fun z : ℝ × ℝ =>
-        (z.1 ^ (2 * k) * Real.exp (-z.1 ^ 2 + c 0 * z.1)) *
-        (z.2 ^ (2 * (n - k)) * Real.exp (-z.2 ^ 2 + c 1 * z.2)))
-    have hcomp : Integrable (fun u : Fin 2 → ℝ =>
-        ((u 0) ^ (2 * k) * Real.exp (-(u 0) ^ 2 + c 0 * u 0)) *
-        ((u 1) ^ (2 * (n - k)) * Real.exp (-(u 1) ^ 2 + c 1 * u 1))) :=
-      hmp.mpr hprod
-    exact hcomp.const_mul _
-  refine Finset.sum_congr rfl fun k _ => ?_
-  rw [integral_const_mul]
-  have hfub : ∫ u : Fin 2 → ℝ,
-      ((u 0) ^ (2 * k) * Real.exp (-(u 0) ^ 2 + c 0 * u 0)) *
-      ((u 1) ^ (2 * (n - k)) * Real.exp (-(u 1) ^ 2 + c 1 * u 1)) =
-      (∫ x : ℝ, x ^ (2 * k) * Real.exp (-x ^ 2 + c 0 * x)) *
-      (∫ y : ℝ, y ^ (2 * (n - k)) * Real.exp (-y ^ 2 + c 1 * y)) := by
-    have h1 := (volume_preserving_finTwoArrow ℝ).integral_comp'
-      (g := fun z : ℝ × ℝ =>
-        (z.1 ^ (2 * k) * Real.exp (-z.1 ^ 2 + c 0 * z.1)) *
-        (z.2 ^ (2 * (n - k)) * Real.exp (-z.2 ^ 2 + c 1 * z.2)))
-    rw [Measure.volume_eq_prod] at h1
-    exact h1.trans (integral_prod_mul
-      (fun x : ℝ => x ^ (2 * k) * Real.exp (-x ^ 2 + c 0 * x))
-      (fun y : ℝ => y ^ (2 * (n - k)) * Real.exp (-y ^ 2 + c 1 * y)))
-  rw [hfub, integral_even_pow_mul_exp_shifted k (c 0),
-    integral_even_pow_mul_exp_shifted (n - k) (c 1)]
-  ring
-
-end OMA.S_mo_423852_proof
+private lemma integral_fin2_change_of_vars (P : Matrix (Fin 2) (Fin 2) ℝ) (hP : P.det ≠ 0)
+    (g : (Fin 2 → ℝ) → ℝ) :
+    ∫ x : Fin 2 → ℝ, g x = |P.det| * ∫ u : Fin 2 → ℝ, g (P.mulVec u) := by
+  have hu : IsUnit P.det := isUnit_iff_ne_zero.mpr hP
+  let e : (Fin 2 → ℝ) ≃ₗ[ℝ] (Fin 2 → ℝ) :=
+    LinearEquiv.ofLinearMap (Matrix.toLin' P) (Matrix.toLin' P⁻¹)
+      (by rw [← Matrix.toLin'_mul, Matrix.mul_nonsing_inv P hu, Matrix.toLin'_one])
+      (by rw [← Matrix.toLin'_mul, Matrix.nonsing_inv_mul P hu, Matrix.toLin'_one])
+  let ec : (Fin 2 → ℝ) ≃L[ℝ] (Fin 2 → ℝ) := e.toContinuousLinearEquiv
+  have hdet : LinearMap.det (ec.toContinuousLinearMap : (Fin 2 → ℝ) →ₗ[ℝ] (Fin 2 → ℝ)) = P.det := by
+    change LinearMap.det (Matrix.toLin' P) = P.det
+    exact LinearMap.det_toLin' P
+  have hcomp := integral_image_eq_integral_abs_det_fderiv_smul (μ := volume)
+    MeasurableSet.univ (fun x _ => ec.hasFDerivAt.hasFDerivWithinAt) ec.injective.injOn g
+  rw [Set.image_univ, ec.surjective.range_eq, setIntegral_univ, setIntegral_univ] at hcomp
+  rw [hcomp]
+  simp only [ContinuousLinearMap.det, hdet, smul_eq_mul, integral_const_mul]
+  rfl
 
 theorem OMA.solution : type_of% @OMA.S_mo_423852.main := by
   intro G F hG hF
-  exact ⟨OMA.S_mo_423852_proof.exists_simul_diag_fin2 hG hF,
-    fun P lam h n hPG hPF =>
-      OMA.S_mo_423852_proof.gaussian_integral_eval G F P lam h n hG hPG hPF⟩
+  refine ⟨simultaneous_diag G F hG hF, ?_⟩
+  intro P lam h n hPG hPF
+  obtain ⟨_, _, hGdet⟩ := posDef_fin2_props hG
+  have hdet_sq : P.det ^ 2 * G.det = 1 := by
+    have h1 := congrArg Matrix.det hPG
+    simp only [Matrix.det_mul, Matrix.det_transpose, Matrix.det_one] at h1
+    linarith
+  have hPdet_ne : P.det ≠ 0 := by
+    intro h0
+    rw [h0] at hdet_sq
+    norm_num at hdet_sq
+  have habs_det : |P.det| = 1 / Real.sqrt G.det := by
+    have h1 : |P.det| ^ 2 = (1 / Real.sqrt G.det) ^ 2 := by
+      rw [sq_abs, div_pow, one_pow, Real.sq_sqrt hGdet.le]
+      field_simp [hGdet.ne']
+      linarith
+    have hpos1 : 0 ≤ |P.det| := abs_nonneg _
+    have hpos2 : 0 ≤ 1 / Real.sqrt G.det := by positivity
+    nlinarith
+  rw [integral_fin2_change_of_vars P hPdet_ne, habs_det]
+  congr 1
+  set c := P.transpose.mulVec h with hc_def
+  have hquadF : ∀ u : Fin 2 → ℝ,
+      dotProduct (P.mulVec u) (F.mulVec (P.mulVec u)) =
+        lam 0 * u 0 ^ 2 + lam 1 * u 1 ^ 2 := by
+    intro u
+    have h1 : dotProduct (P.mulVec u) (F.mulVec (P.mulVec u)) =
+        dotProduct u ((P.transpose * F * P).mulVec u) := by
+      simp [Matrix.mulVec, dotProduct, Fin.sum_univ_two, Matrix.mul_apply]
+      ring
+    rw [h1, hPF]
+    simp [Matrix.mulVec_diagonal, dotProduct, Fin.sum_univ_two]
+    ring
+  have hquadG : ∀ u : Fin 2 → ℝ,
+      dotProduct (P.mulVec u) (G.mulVec (P.mulVec u)) = u 0 ^ 2 + u 1 ^ 2 := by
+    intro u
+    have h1 : dotProduct (P.mulVec u) (G.mulVec (P.mulVec u)) =
+        dotProduct u ((P.transpose * G * P).mulVec u) := by
+      simp [Matrix.mulVec, dotProduct, Fin.sum_univ_two, Matrix.mul_apply]
+      ring
+    rw [h1, hPG]
+    simp [dotProduct, Fin.sum_univ_two]
+    ring
+  have hlin : ∀ u : Fin 2 → ℝ, dotProduct (P.mulVec u) h = u 0 * c 0 + u 1 * c 1 := by
+    intro u
+    simp [c, Matrix.mulVec, dotProduct, Fin.sum_univ_two]
+    ring
+  simp_rw [hquadF, hquadG, hlin]
+  have hexpand : ∀ u : Fin 2 → ℝ,
+      (lam 0 * u 0 ^ 2 + lam 1 * u 1 ^ 2) ^ n *
+          Real.exp (-(u 0 ^ 2 + u 1 ^ 2) + (u 0 * c 0 + u 1 * c 1)) =
+        ∑ k ∈ Finset.range (n + 1),
+          ((n.choose k : ℝ) * lam 0 ^ k * lam 1 ^ (n - k)) *
+            ((u 0 ^ (2 * k) * Real.exp (-u 0 ^ 2 + c 0 * u 0)) *
+              (u 1 ^ (2 * (n - k)) * Real.exp (-u 1 ^ 2 + c 1 * u 1))) := by
+    intro u
+    rw [add_pow, Finset.sum_mul]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    have hexp : Real.exp (-(u 0 ^ 2 + u 1 ^ 2) + (u 0 * c 0 + u 1 * c 1)) =
+        Real.exp (-u 0 ^ 2 + c 0 * u 0) * Real.exp (-u 1 ^ 2 + c 1 * u 1) := by
+      rw [← Real.exp_add]
+      congr 1
+      ring
+    rw [hexp, mul_pow, mul_pow, ← pow_mul, ← pow_mul]
+    ring
+  simp_rw [hexpand]
+  have hprod_int : ∀ k ∈ Finset.range (n + 1),
+      Integrable (fun u : Fin 2 → ℝ =>
+        ((n.choose k : ℝ) * lam 0 ^ k * lam 1 ^ (n - k)) *
+          ((u 0 ^ (2 * k) * Real.exp (-u 0 ^ 2 + c 0 * u 0)) *
+            (u 1 ^ (2 * (n - k)) * Real.exp (-u 1 ^ 2 + c 1 * u 1)))) := by
+    intro k _
+    have h1 := integrable_pow_mul_shifted_gaussian (2 * k) (c 0)
+    have h2 := integrable_pow_mul_shifted_gaussian (2 * (n - k)) (c 1)
+    have h12 : Integrable (fun p : ℝ × ℝ =>
+        (p.1 ^ (2 * k) * Real.exp (-p.1 ^ 2 + c 0 * p.1)) *
+          (p.2 ^ (2 * (n - k)) * Real.exp (-p.2 ^ 2 + c 1 * p.2))) := h1.mul_prod h2
+    have hmp := MeasureTheory.volume_preserving_finTwoArrow ℝ
+    exact (hmp.integrable_comp_emb (MeasurableEquiv.finTwoArrow.measurableEmbedding) |>.mpr h12).const_mul _
+  rw [integral_finsetSum _ hprod_int]
+  refine Finset.sum_congr rfl fun k _ => ?_
+  rw [integral_const_mul]
+  have hmp := MeasureTheory.volume_preserving_finTwoArrow ℝ
+  have hfub : ∫ u : Fin 2 → ℝ,
+      (u 0 ^ (2 * k) * Real.exp (-u 0 ^ 2 + c 0 * u 0)) *
+        (u 1 ^ (2 * (n - k)) * Real.exp (-u 1 ^ 2 + c 1 * u 1)) =
+      (∫ u : ℝ, u ^ (2 * k) * Real.exp (-u ^ 2 + c 0 * u)) *
+        (∫ v : ℝ, v ^ (2 * (n - k)) * Real.exp (-v ^ 2 + c 1 * v)) := by
+    rw [← MeasureTheory.integral_prod_mul]
+    exact hmp.integral_comp' (g := fun p : ℝ × ℝ =>
+      (p.1 ^ (2 * k) * Real.exp (-p.1 ^ 2 + c 0 * p.1)) *
+        (p.2 ^ (2 * (n - k)) * Real.exp (-p.2 ^ 2 + c 1 * p.2)))
+  rw [hfub, integral_shifted_gaussian_even, integral_shifted_gaussian_even]
+  ring
