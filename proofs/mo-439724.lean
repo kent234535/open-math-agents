@@ -1,366 +1,375 @@
 import OMAStatements.S_mo_439724
-import Mathlib
+
+open Set Topology
+open OMA.S_mo_439724
 
 namespace OMA.S_mo_439724_Proof
 
-open OMA.S_mo_439724
-
-section LOTS
-
-open scoped Classical
+section OrderPart
 
 variable {X : Type*} [LinearOrder X]
 
-private lemma wf_wellOrdering (X : Type*) : WellFounded (WellOrderingRel : X → X → Prop) :=
-  IsWellFounded.wf
+/-- Convex component of `x` inside `U`. -/
+private def convComp (x : X) (U : Set X) : Set X :=
+  {z | Icc (min x z) (max x z) ⊆ U}
 
-private noncomputable def pick (a b : X) (h : (Set.Ioo a b).Nonempty) : X :=
-  (wf_wellOrdering X).min (Set.Ioo a b) h
+private lemma self_mem_convComp {x : X} {U : Set X} (hx : x ∈ U) : x ∈ convComp x U := by
+  intro w hw
+  simp only [min_self, max_self, mem_Icc] at hw
+  have : w = x := le_antisymm hw.2 hw.1
+  rwa [this]
 
-private lemma pick_mem (a b : X) (h : (Set.Ioo a b).Nonempty) :
-    pick a b h ∈ Set.Ioo a b :=
-  (wf_wellOrdering X).min_mem (Set.Ioo a b) h
-
-private lemma pick_mono_right {a b₁ b₂ : X} (hb : b₁ ≤ b₂)
-    (h₁ : (Set.Ioo a b₁).Nonempty) (h₂ : (Set.Ioo a b₂).Nonempty) :
-    pick a b₁ h₁ ≤ pick a b₂ h₂ := by
-  by_contra hlt
-  replace hlt : pick a b₂ h₂ < pick a b₁ h₁ := not_le.mp hlt
-  have hm₁ := pick_mem a b₁ h₁
-  have hm₂ := pick_mem a b₂ h₂
-  have hm₂_in₁ : pick a b₂ h₂ ∈ Set.Ioo a b₁ := ⟨hm₂.1, lt_trans hlt hm₁.2⟩
-  have hm₁_in₂ : pick a b₁ h₁ ∈ Set.Ioo a b₂ := ⟨hm₁.1, lt_of_lt_of_le hm₁.2 hb⟩
-  have h12 : ¬ WellOrderingRel (pick a b₁ h₁) (pick a b₂ h₂) :=
-    (wf_wellOrdering X).not_lt_min (Set.Ioo a b₂) hm₁_in₂
-  have h21 : ¬ WellOrderingRel (pick a b₂ h₂) (pick a b₁ h₁) :=
-    (wf_wellOrdering X).not_lt_min (Set.Ioo a b₁) hm₂_in₁
-  rcases trichotomous_of WellOrderingRel (pick a b₁ h₁) (pick a b₂ h₂) with h | heq | h
-  · exact h12 h
-  · exact ne_of_lt hlt heq.symm
-  · exact h21 h
-
-private lemma pick_mono_left {a₁ a₂ b : X} (ha : a₁ ≤ a₂)
-    (h₁ : (Set.Ioo a₁ b).Nonempty) (h₂ : (Set.Ioo a₂ b).Nonempty) :
-    pick a₁ b h₁ ≤ pick a₂ b h₂ := by
-  by_contra hlt
-  replace hlt : pick a₂ b h₂ < pick a₁ b h₁ := not_le.mp hlt
-  have hm₁ := pick_mem a₁ b h₁
-  have hm₂ := pick_mem a₂ b h₂
-  have hm₁_in₂ : pick a₁ b h₁ ∈ Set.Ioo a₂ b := ⟨lt_trans hm₂.1 hlt, hm₁.2⟩
-  have hm₂_in₁ : pick a₂ b h₂ ∈ Set.Ioo a₁ b := ⟨lt_of_le_of_lt ha hm₂.1, hm₂.2⟩
-  have h12 : ¬ WellOrderingRel (pick a₁ b h₁) (pick a₂ b h₂) :=
-    (wf_wellOrdering X).not_lt_min (Set.Ioo a₂ b) hm₁_in₂
-  have h21 : ¬ WellOrderingRel (pick a₂ b h₂) (pick a₁ b h₁) :=
-    (wf_wellOrdering X).not_lt_min (Set.Ioo a₁ b) hm₂_in₁
-  rcases trichotomous_of WellOrderingRel (pick a₁ b h₁) (pick a₂ b h₂) with h | heq | h
-  · exact h12 h
-  · exact ne_of_lt hlt heq.symm
-  · exact h21 h
-
-private noncomputable def R₀ (a b : X) : Set X :=
-  if h : (Set.Ioo a b).Nonempty then Set.Ico a (pick a b h) else {a}
-
-private noncomputable def L₀ (a b : X) : Set X :=
-  if h : (Set.Ioo a b).Nonempty then Set.Ioc (pick a b h) b else {b}
-
-private lemma R₀_eq_Ico {a b : X} (h : (Set.Ioo a b).Nonempty) :
-    R₀ a b = Set.Ico a (pick a b h) :=
-  dif_pos h
-
-private lemma R₀_eq_singleton {a b : X} (h : ¬ (Set.Ioo a b).Nonempty) :
-    R₀ a b = {a} :=
-  dif_neg h
-
-private lemma L₀_eq_Ioc {a b : X} (h : (Set.Ioo a b).Nonempty) :
-    L₀ a b = Set.Ioc (pick a b h) b :=
-  dif_pos h
-
-private lemma L₀_eq_singleton {a b : X} (h : ¬ (Set.Ioo a b).Nonempty) :
-    L₀ a b = {b} :=
-  dif_neg h
-
-private lemma self_mem_R₀ (a b : X) : a ∈ R₀ a b := by
-  by_cases h : (Set.Ioo a b).Nonempty
-  · rw [R₀_eq_Ico h]
-    exact ⟨le_rfl, (pick_mem a b h).1⟩
-  · rw [R₀_eq_singleton h]
-    exact Set.mem_singleton a
-
-private lemma self_mem_L₀ (a b : X) : b ∈ L₀ a b := by
-  by_cases h : (Set.Ioo a b).Nonempty
-  · rw [L₀_eq_Ioc h]
-    exact ⟨(pick_mem a b h).2, le_rfl⟩
-  · rw [L₀_eq_singleton h]
-    exact Set.mem_singleton b
-
-private lemma R₀_subset_Iio {a b : X} (hab : a < b) : R₀ a b ⊆ Set.Iio b := by
-  by_cases h : (Set.Ioo a b).Nonempty
-  · rw [R₀_eq_Ico h]
-    intro z hz
-    exact lt_trans hz.2 (pick_mem a b h).2
-  · rw [R₀_eq_singleton h]
-    intro z hz
-    rw [Set.mem_singleton_iff.mp hz]
-    exact hab
-
-private lemma L₀_subset_Ioi {a b : X} (hab : a < b) : L₀ a b ⊆ Set.Ioi a := by
-  by_cases h : (Set.Ioo a b).Nonempty
-  · rw [L₀_eq_Ioc h]
-    intro z hz
-    exact lt_trans (pick_mem a b h).1 hz.1
-  · rw [L₀_eq_singleton h]
-    intro z hz
-    rw [Set.mem_singleton_iff.mp hz]
-    exact hab
-
-private lemma disjoint_R₀_L₀ {a b : X} (hab : a < b) : Disjoint (R₀ a b) (L₀ a b) := by
-  rw [Set.disjoint_left]
-  intro z hzR hzL
-  by_cases h : (Set.Ioo a b).Nonempty
-  · rw [R₀_eq_Ico h] at hzR
-    rw [L₀_eq_Ioc h] at hzL
-    exact lt_asymm hzR.2 hzL.1
-  · rw [R₀_eq_singleton h] at hzR
-    rw [L₀_eq_singleton h] at hzL
-    exact ne_of_lt hab ((Set.mem_singleton_iff.mp hzR).symm.trans (Set.mem_singleton_iff.mp hzL))
-
-private lemma R₀_mono {a b₁ b₂ : X} (hb : b₁ ≤ b₂) : R₀ a b₁ ⊆ R₀ a b₂ := by
-  by_cases h₁ : (Set.Ioo a b₁).Nonempty
-  · have h₂ : (Set.Ioo a b₂).Nonempty := h₁.mono (Set.Ioo_subset_Ioo_right hb)
-    rw [R₀_eq_Ico h₁, R₀_eq_Ico h₂]
-    exact Set.Ico_subset_Ico_right (pick_mono_right hb h₁ h₂)
-  · rw [R₀_eq_singleton h₁, Set.singleton_subset_iff]
-    exact self_mem_R₀ a b₂
-
-private lemma L₀_mono {a₁ a₂ b : X} (ha : a₁ ≤ a₂) : L₀ a₂ b ⊆ L₀ a₁ b := by
-  by_cases h₂ : (Set.Ioo a₂ b).Nonempty
-  · have h₁ : (Set.Ioo a₁ b).Nonempty := h₂.mono (Set.Ioo_subset_Ioo_left ha)
-    rw [L₀_eq_Ioc h₂, L₀_eq_Ioc h₁]
-    exact Set.Ioc_subset_Ioc_left (pick_mono_left ha h₁ h₂)
-  · rw [L₀_eq_singleton h₂, Set.singleton_subset_iff]
-    exact self_mem_L₀ a₁ b
-
-private noncomputable def R (x : X) (B : Set X) : Set X :=
-  Set.Ici x ∩ ⋂ b ∈ B, ⋂ (_ : x < b), R₀ x b
-
-private noncomputable def L (x : X) (B : Set X) : Set X :=
-  Set.Iic x ∩ ⋂ b ∈ B, ⋂ (_ : b < x), L₀ b x
-
-private lemma R_anti {x : X} {B' B : Set X} (hB : B' ⊆ B) : R x B ⊆ R x B' := by
+private lemma convComp_subset {x : X} {U : Set X} : convComp x U ⊆ U := by
   intro z hz
-  refine ⟨hz.1, ?_⟩
-  have h2 := hz.2
-  simp only [Set.mem_iInter] at h2 ⊢
-  intro b hb hxb
-  exact h2 b (hB hb) hxb
+  exact hz ⟨min_le_right x z, le_max_right x z⟩
 
-private lemma L_anti {x : X} {B' B : Set X} (hB : B' ⊆ B) : L x B ⊆ L x B' := by
-  intro z hz
-  refine ⟨hz.1, ?_⟩
-  have h2 := hz.2
-  simp only [Set.mem_iInter] at h2 ⊢
-  intro b hb hbx
-  exact h2 b (hB hb) hbx
+private lemma convComp_mono {x : X} {U V : Set X} (hUV : U ⊆ V) :
+    convComp x U ⊆ convComp x V :=
+  fun _ hz => hz.trans hUV
 
-private lemma disjoint_LR {x y : X} {A B : Set X} (hxA : x ∈ A) (hyB : y ∈ B) (hxy : x ≠ y) :
-    Disjoint (L x B ∪ R x B) (L y A ∪ R y A) := by
-  have aux : ∀ {u v : X} {P Q : Set X}, u ∈ P → v ∈ Q → u < v →
-      Disjoint (L u Q ∪ R u Q) (L v P ∪ R v P) := by
-    intro u v P Q huP hvQ huv
-    rw [Set.disjoint_left]
-    intro z hzu hzv
-    rcases hzu with hzL | hzR <;> rcases hzv with hzL' | hzR'
-    · have h1 : z ≤ u := hzL.1
-      have h2 : z ∈ L₀ u v := by
-        have := hzL'.2
-        simp only [Set.mem_iInter] at this
-        exact this u huP huv
-      have h3 : u < z := L₀_subset_Ioi huv h2
-      exact not_lt_of_ge h1 h3
-    · exact not_lt_of_ge hzL.1 (lt_of_lt_of_le huv hzR'.1)
-    · have h1 : z ∈ R₀ u v := by
-        have := hzR.2
-        simp only [Set.mem_iInter] at this
-        exact this v hvQ huv
-      have h2 : z ∈ L₀ u v := by
-        have := hzL'.2
-        simp only [Set.mem_iInter] at this
-        exact this u huP huv
-      exact Set.disjoint_left.mp (disjoint_R₀_L₀ huv) h1 h2
-    · have h1 : z ∈ R₀ u v := by
-        have := hzR.2
-        simp only [Set.mem_iInter] at this
-        exact this v hvQ huv
-      have h2 : z < v := R₀_subset_Iio huv h1
-      exact not_lt_of_ge hzR'.1 h2
-  rcases lt_or_gt_of_ne hxy with hlt | hgt
-  · exact aux hxA hyB hlt
-  · exact (aux hyB hxA hgt).symm
+private lemma mem_convComp_of_between_left {x l z : X} {U : Set X}
+    (hl : l ∈ convComp x U) (hlz : l ≤ z) (hzx : z ≤ x) : z ∈ convComp x U := by
+  intro w hw
+  rw [min_eq_right hzx, max_eq_left hzx] at hw
+  apply hl
+  rw [min_eq_right (le_trans hlz hzx), max_eq_left (le_trans hlz hzx)]
+  exact ⟨le_trans hlz hw.1, hw.2⟩
 
-variable [TopologicalSpace X]
+private lemma mem_convComp_of_between_right {x r z : X} {U : Set X}
+    (hr : r ∈ convComp x U) (hxz : x ≤ z) (hzr : z ≤ r) : z ∈ convComp x U := by
+  intro w hw
+  rw [min_eq_left hxz, max_eq_right hxz] at hw
+  apply hr
+  rw [min_eq_left (le_trans hxz hzr), max_eq_right (le_trans hxz hzr)]
+  exact ⟨hw.1, le_trans hw.2 hzr⟩
 
-private noncomputable def G (x : X) (B : Set X) : Set X :=
-  interior (L x B ∪ R x B)
+private def leftComp (x : X) (U : Set X) : Set X :=
+  convComp x U ∩ Iio x
 
-private lemma mem_G [OrderTopology X] {x : X} {B : Set X} (hB : IsClosed B) (hxB : x ∉ B) :
-    x ∈ G x B := by
-  have hnhds : Bᶜ ∈ nhds x := hB.isOpen_compl.mem_nhds hxB
-  have hR_open : ∃ U : Set X, IsOpen U ∧ x ∈ U ∧ U ∩ Set.Ici x ⊆ R x B := by
-    by_cases hgt : ∃ b ∈ B, x < b
-    · obtain ⟨b₀, _, hxb₀⟩ := hgt
-      obtain ⟨u, hxu, hu⟩ := exists_Ico_subset_of_mem_nhds hnhds ⟨b₀, hxb₀⟩
-      have hsub : Set.Ici x ∩ R₀ x u ⊆ R x B := by
-        intro z ⟨hzx, hzR₀⟩
-        refine ⟨hzx, ?_⟩
-        simp only [Set.mem_iInter]
-        intro b hb hxb
-        have hub : u ≤ b := by
-          by_contra hbu
-          exact hu ⟨le_of_lt hxb, not_le.mp hbu⟩ hb
-        exact R₀_mono hub hzR₀
-      by_cases hne : (Set.Ioo x u).Nonempty
-      · refine ⟨Set.Iio (pick x u hne), isOpen_Iio, (pick_mem x u hne).1, ?_⟩
-        intro z ⟨hzm, hzx⟩
-        apply hsub
-        refine ⟨hzx, ?_⟩
-        rw [R₀_eq_Ico hne]
-        exact ⟨hzx, hzm⟩
-      · refine ⟨Set.Iio u, isOpen_Iio, hxu, ?_⟩
-        intro z ⟨hzu, hzx⟩
-        apply hsub
-        refine ⟨hzx, ?_⟩
-        rw [R₀_eq_singleton hne, Set.mem_singleton_iff]
-        rcases eq_or_lt_of_le hzx with rfl | hlt
-        · rfl
-        · exfalso
-          exact hne ⟨z, hlt, hzu⟩
-    · refine ⟨Set.univ, isOpen_univ, trivial, ?_⟩
-      intro z ⟨_, hzx⟩
-      refine ⟨hzx, ?_⟩
-      simp only [Set.mem_iInter]
-      intro b hb hxb
-      exact absurd ⟨b, hb, hxb⟩ hgt
-  have hL_open : ∃ V : Set X, IsOpen V ∧ x ∈ V ∧ V ∩ Set.Iic x ⊆ L x B := by
-    by_cases hlt : ∃ b ∈ B, b < x
-    · obtain ⟨b₀, _, hb₀x⟩ := hlt
-      obtain ⟨l, hlx, hl⟩ := exists_Ioc_subset_of_mem_nhds hnhds ⟨b₀, hb₀x⟩
-      have hsub : Set.Iic x ∩ L₀ l x ⊆ L x B := by
-        intro z ⟨hzx, hzL₀⟩
-        refine ⟨hzx, ?_⟩
-        simp only [Set.mem_iInter]
-        intro b hb hbx
-        have hbl : b ≤ l := by
-          by_contra hlb
-          exact hl ⟨not_le.mp hlb, le_of_lt hbx⟩ hb
-        exact L₀_mono hbl hzL₀
-      by_cases hne : (Set.Ioo l x).Nonempty
-      · refine ⟨Set.Ioi (pick l x hne), isOpen_Ioi, (pick_mem l x hne).2, ?_⟩
-        intro z ⟨hmz, hzx⟩
-        apply hsub
-        refine ⟨hzx, ?_⟩
-        rw [L₀_eq_Ioc hne]
-        exact ⟨hmz, hzx⟩
-      · refine ⟨Set.Ioi l, isOpen_Ioi, hlx, ?_⟩
-        intro z ⟨hlz, hzx⟩
-        apply hsub
-        refine ⟨hzx, ?_⟩
-        rw [L₀_eq_singleton hne, Set.mem_singleton_iff]
-        rcases eq_or_lt_of_le hzx with rfl | hgt
-        · rfl
-        · exfalso
-          exact hne ⟨z, hlz, hgt⟩
-    · refine ⟨Set.univ, isOpen_univ, trivial, ?_⟩
-      intro z ⟨_, hzx⟩
-      refine ⟨hzx, ?_⟩
-      simp only [Set.mem_iInter]
-      intro b hb hbx
-      exact absurd ⟨b, hb, hbx⟩ hlt
-  obtain ⟨U, hU_open, hxU, hU_sub⟩ := hR_open
-  obtain ⟨V, hV_open, hxV, hV_sub⟩ := hL_open
-  have hUV_sub : U ∩ V ⊆ L x B ∪ R x B := by
-    intro z ⟨hzU, hzV⟩
-    rcases le_total z x with hzx | hxz
-    · exact Or.inl (hV_sub ⟨hzV, hzx⟩)
-    · exact Or.inr (hU_sub ⟨hzU, hxz⟩)
-  exact mem_interior.mpr ⟨U ∩ V, hUV_sub, hU_open.inter hV_open, hxU, hxV⟩
+private def rightComp (x : X) (U : Set X) : Set X :=
+  convComp x U ∩ Ioi x
 
-private lemma G_anti {x : X} {B' B : Set X} (hB : B' ⊆ B) : G x B ⊆ G x B' :=
-  interior_mono (Set.union_subset_union (L_anti hB) (R_anti hB))
+end OrderPart
 
-private noncomputable def H_X (A B : Set X) : Set X :=
-  ⋃ x ∈ A, G x B
+section WellOrderPart
 
-private lemma isOpen_H_X (A B : Set X) : IsOpen (H_X A B) :=
-  isOpen_biUnion fun _ _ => isOpen_interior
+variable {X : Type*}
 
-private lemma subset_H_X [OrderTopology X] {A B : Set X} (hB : IsClosed B) (hAB : Disjoint A B) :
-    A ⊆ H_X A B := by
-  intro x hxA
-  exact Set.mem_biUnion hxA (mem_G hB (Set.disjoint_left.mp hAB hxA))
+private noncomputable def wellMin {S : Set X} (hS : S.Nonempty) : X :=
+  (inferInstance : IsWellFounded X WellOrderingRel).wf.min S hS
 
-private lemma disjoint_H_X {A B : Set X} (hAB : Disjoint A B) :
-    Disjoint (H_X A B) (H_X B A) := by
-  rw [Set.disjoint_left]
-  intro z hzA hzB
-  simp only [H_X, Set.mem_iUnion] at hzA hzB
-  obtain ⟨x, hxA, hzx⟩ := hzA
-  obtain ⟨y, hyB, hzy⟩ := hzB
-  have hxy : x ≠ y := fun h => Set.disjoint_left.mp hAB hxA (h ▸ hyB)
-  exact Set.disjoint_left.mp (disjoint_LR hxA hyB hxy)
-    (interior_subset hzx) (interior_subset hzy)
+private lemma wellMin_mem {S : Set X} (hS : S.Nonempty) : wellMin hS ∈ S :=
+  (inferInstance : IsWellFounded X WellOrderingRel).wf.min_mem S hS
 
-private lemma H_X_mono {A B A' B' : Set X} (hA : A ⊆ A') (hB : B' ⊆ B) :
-    H_X A B ⊆ H_X A' B' := by
-  intro z hz
-  simp only [H_X, Set.mem_iUnion] at hz ⊢
-  obtain ⟨x, hxA, hzx⟩ := hz
-  exact ⟨x, hA hxA, G_anti hB hzx⟩
+private lemma not_lt_wellMin {S : Set X} (hS : S.Nonempty) {a : X} (ha : a ∈ S) :
+    ¬ WellOrderingRel a (wellMin hS) :=
+  (inferInstance : IsWellFounded X WellOrderingRel).wf.not_lt_min S ha
 
-end LOTS
+private lemma wellMin_eq_of_le_le {S T : Set X} (hS : S.Nonempty) (hT : T.Nonempty)
+    (h1 : wellMin hT ∈ S) (h2 : wellMin hS ∈ T) : wellMin hS = wellMin hT := by
+  by_contra hne
+  rcases trichotomous_of WellOrderingRel (wellMin hS) (wellMin hT) with hlt | heq | hgt
+  · exact not_lt_wellMin hT h2 hlt
+  · exact hne heq
+  · exact not_lt_wellMin hS h1 hgt
+
+end WellOrderPart
+
+section OrderPart2
+
+variable {X : Type*} [LinearOrder X]
+
+private noncomputable def leftHalf (x : X) (U : Set X) : Set X :=
+  open Classical in
+  if h : (leftComp x U).Nonempty then Ioi (wellMin h) else Ici x
+
+private noncomputable def rightHalf (x : X) (U : Set X) : Set X :=
+  open Classical in
+  if h : (rightComp x U).Nonempty then Iio (wellMin h) else Iic x
+
+private noncomputable def mu (x : X) (U : Set X) : Set X :=
+  leftHalf x U ∩ rightHalf x U
+
+private lemma self_mem_mu {x : X} {U : Set X} : x ∈ mu x U := by
+  refine ⟨?_, ?_⟩
+  · unfold leftHalf
+    split_ifs with h
+    · exact (wellMin_mem h).2
+    · exact le_rfl
+  · unfold rightHalf
+    split_ifs with h
+    · exact (wellMin_mem h).2
+    · exact le_rfl
+
+private lemma mu_subset_convComp {x : X} {U : Set X} (hx : x ∈ U) :
+    mu x U ⊆ convComp x U := by
+  intro z ⟨hzL, hzR⟩
+  rcases lt_trichotomy z x with hlt | rfl | hgt
+  · unfold leftHalf at hzL
+    split_ifs at hzL with h
+    · exact mem_convComp_of_between_left (wellMin_mem h).1 (le_of_lt hzL) (le_of_lt hlt)
+    · exact absurd hlt (not_lt_of_ge hzL)
+  · exact self_mem_convComp hx
+  · unfold rightHalf at hzR
+    split_ifs at hzR with h
+    · exact mem_convComp_of_between_right (wellMin_mem h).1 (le_of_lt hgt) (le_of_lt hzR)
+    · exact absurd hgt (not_lt_of_ge hzR)
+
+private lemma leftHalf_mono {x : X} {U V : Set X} (hUV : U ⊆ V) :
+    leftHalf x U ⊆ leftHalf x V := by
+  unfold leftHalf
+  split_ifs with hU hV hV
+  · intro z hz
+    have hle : wellMin hV ≤ wellMin hU := by
+      by_contra hgt
+      push Not at hgt
+      have hmemU : wellMin hV ∈ leftComp x U :=
+        ⟨mem_convComp_of_between_left (wellMin_mem hU).1 (le_of_lt hgt)
+          (le_of_lt (wellMin_mem hV).2), (wellMin_mem hV).2⟩
+      have hmemV : wellMin hU ∈ leftComp x V :=
+        ⟨convComp_mono hUV (wellMin_mem hU).1, (wellMin_mem hU).2⟩
+      have heq := wellMin_eq_of_le_le hU hV hmemU hmemV
+      exact ne_of_lt hgt heq
+    exact lt_of_le_of_lt hle hz
+  · exfalso
+    obtain ⟨w, hw⟩ := hU
+    exact hV ⟨w, convComp_mono hUV hw.1, hw.2⟩
+  · intro z hz
+    exact lt_of_lt_of_le (wellMin_mem hV).2 hz
+  · exact Subset.rfl
+
+private lemma rightHalf_mono {x : X} {U V : Set X} (hUV : U ⊆ V) :
+    rightHalf x U ⊆ rightHalf x V := by
+  unfold rightHalf
+  split_ifs with hU hV hV
+  · intro z hz
+    have hle : wellMin hU ≤ wellMin hV := by
+      by_contra hgt
+      push Not at hgt
+      have hmemU : wellMin hV ∈ rightComp x U :=
+        ⟨mem_convComp_of_between_right (wellMin_mem hU).1
+          (le_of_lt (wellMin_mem hV).2) (le_of_lt hgt), (wellMin_mem hV).2⟩
+      have hmemV : wellMin hU ∈ rightComp x V :=
+        ⟨convComp_mono hUV (wellMin_mem hU).1, (wellMin_mem hU).2⟩
+      have heq := wellMin_eq_of_le_le hU hV hmemU hmemV
+      exact ne_of_gt hgt heq
+    exact lt_of_lt_of_le hz hle
+  · exfalso
+    obtain ⟨w, hw⟩ := hU
+    exact hV ⟨w, convComp_mono hUV hw.1, hw.2⟩
+  · intro z hz
+    exact lt_of_le_of_lt hz (wellMin_mem hV).2
+  · exact Subset.rfl
+
+private lemma mu_mono {x : X} {U V : Set X} (hUV : U ⊆ V) :
+    mu x U ⊆ mu x V :=
+  inter_subset_inter (leftHalf_mono hUV) (rightHalf_mono hUV)
+
+private lemma mu_sep_ordered {x y z : X} {U V : Set X}
+    (hx : x ∈ U) (hy : y ∈ V) (hxy : x < y)
+    (hzU : z ∈ mu x U) (hzV : z ∈ mu y V)
+    (hxV : x ∉ V) (hyU : y ∉ U) : False := by
+  have hzCU : z ∈ convComp x U := mu_subset_convComp hx hzU
+  have hzCV : z ∈ convComp y V := mu_subset_convComp hy hzV
+  have hzy : z < y := by
+    by_contra hyz
+    push Not at hyz
+    have hyC : y ∈ convComp x U := mem_convComp_of_between_right hzCU (le_of_lt hxy) hyz
+    exact hyU (convComp_subset hyC)
+  have hxz : x < z := by
+    by_contra hzx
+    push Not at hzx
+    have hxC : x ∈ convComp y V := mem_convComp_of_between_left hzCV hzx (le_of_lt hxy)
+    exact hxV (convComp_subset hxC)
+  have hR : (rightComp x U).Nonempty := ⟨z, hzCU, hxz⟩
+  have hL : (leftComp y V).Nonempty := ⟨z, hzCV, hzy⟩
+  have hzr : z < wellMin hR := by
+    have hzR := hzU.2
+    unfold rightHalf at hzR
+    rwa [dif_pos hR] at hzR
+  have hlz : wellMin hL < z := by
+    have hzL := hzV.1
+    unfold leftHalf at hzL
+    rwa [dif_pos hL] at hzL
+  have hlr : wellMin hL < wellMin hR := lt_trans hlz hzr
+  have hry : wellMin hR < y := by
+    by_contra hyr
+    push Not at hyr
+    have hyC : y ∈ convComp x U :=
+      mem_convComp_of_between_right (wellMin_mem hR).1 (le_of_lt hxy) hyr
+    exact hyU (convComp_subset hyC)
+  have hxl : x < wellMin hL := by
+    by_contra hlx
+    push Not at hlx
+    have hxC : x ∈ convComp y V :=
+      mem_convComp_of_between_left (wellMin_mem hL).1 hlx (le_of_lt hxy)
+    exact hxV (convComp_subset hxC)
+  have hl_in_R : wellMin hL ∈ rightComp x U :=
+    ⟨mem_convComp_of_between_right (wellMin_mem hR).1 (le_of_lt hxl) (le_of_lt hlr), hxl⟩
+  have hr_in_L : wellMin hR ∈ leftComp y V :=
+    ⟨mem_convComp_of_between_left (wellMin_mem hL).1 (le_of_lt hlr) (le_of_lt hry), hry⟩
+  have heq := wellMin_eq_of_le_le hR hL hl_in_R hr_in_L
+  exact ne_of_lt hlr heq.symm
+
+private lemma mu_sep {x y z : X} {U V : Set X}
+    (hx : x ∈ U) (hy : y ∈ V) (hzU : z ∈ mu x U) (hzV : z ∈ mu y V) :
+    x ∈ V ∨ y ∈ U := by
+  by_contra h
+  push Not at h
+  rcases h with ⟨hxV, hyU⟩
+  rcases lt_trichotomy x y with hxy | rfl | hyx
+  · exact mu_sep_ordered hx hy hxy hzU hzV hxV hyU
+  · exact hxV hy
+  · exact mu_sep_ordered hy hx hyx hzV hzU hyU hxV
+
+end OrderPart2
+
+section TopoPart
+
+variable {X : Type*} [LinearOrder X] [TopologicalSpace X] [OrderTopology X]
+
+private lemma isOpen_leftHalf {x : X} {U : Set X} (hU : IsOpen U) (hx : x ∈ U) :
+    IsOpen (leftHalf x U) := by
+  unfold leftHalf
+  split_ifs with h
+  · exact isOpen_Ioi
+  · by_cases hne : (Iio x).Nonempty
+    · obtain ⟨a, hax, haU⟩ := exists_Ioc_subset_of_mem_nhds (hU.mem_nhds hx) hne
+      have heq : Ici x = Ioi a := by
+        ext z
+        simp only [mem_Ici, mem_Ioi]
+        constructor
+        · exact fun hxz => lt_of_lt_of_le hax hxz
+        · intro haz
+          by_contra hzx
+          push Not at hzx
+          have hzL : z ∈ leftComp x U := by
+            refine ⟨?_, hzx⟩
+            intro w hw
+            rw [min_eq_right (le_of_lt hzx), max_eq_left (le_of_lt hzx)] at hw
+            exact haU ⟨lt_of_lt_of_le haz hw.1, hw.2⟩
+          exact h ⟨z, hzL⟩
+      rw [heq]
+      exact isOpen_Ioi
+    · have heq : Ici x = univ := by
+        ext z
+        simp only [mem_Ici, mem_univ, iff_true]
+        by_contra hzx
+        push Not at hzx
+        exact hne ⟨z, hzx⟩
+      rw [heq]
+      exact isOpen_univ
+
+private lemma isOpen_rightHalf {x : X} {U : Set X} (hU : IsOpen U) (hx : x ∈ U) :
+    IsOpen (rightHalf x U) := by
+  unfold rightHalf
+  split_ifs with h
+  · exact isOpen_Iio
+  · by_cases hne : (Ioi x).Nonempty
+    · obtain ⟨b, hxb, hbU⟩ := exists_Ico_subset_of_mem_nhds (hU.mem_nhds hx) hne
+      have heq : Iic x = Iio b := by
+        ext z
+        simp only [mem_Iic, mem_Iio]
+        constructor
+        · exact fun hzx => lt_of_le_of_lt hzx hxb
+        · intro hzb
+          by_contra hxz
+          push Not at hxz
+          have hzR : z ∈ rightComp x U := by
+            refine ⟨?_, hxz⟩
+            intro w hw
+            rw [min_eq_left (le_of_lt hxz), max_eq_right (le_of_lt hxz)] at hw
+            exact hbU ⟨hw.1, lt_of_le_of_lt hw.2 hzb⟩
+          exact h ⟨z, hzR⟩
+      rw [heq]
+      exact isOpen_Iio
+    · have heq : Iic x = univ := by
+        ext z
+        simp only [mem_Iic, mem_univ, iff_true]
+        by_contra hxz
+        push Not at hxz
+        exact hne ⟨z, hxz⟩
+      rw [heq]
+      exact isOpen_univ
+
+private lemma isOpen_mu {x : X} {U : Set X} (hU : IsOpen U) (hx : x ∈ U) :
+    IsOpen (mu x U) :=
+  (isOpen_leftHalf hU hx).inter (isOpen_rightHalf hU hx)
+
+private lemma lots_isMonotonicallyNormal : IsMonotonicallyNormal X := by
+  refine ⟨fun A B => ⋃ a ∈ A, mu a Bᶜ, ?_, ?_, ?_, ?_⟩
+  · intro A B _ hB hAB
+    refine isOpen_biUnion fun a ha => isOpen_mu hB.isOpen_compl ?_
+    exact disjoint_left.mp hAB ha
+  · intro A B _ _ _ a ha
+    exact mem_biUnion ha self_mem_mu
+  · intro A B hA _ hAB
+    rw [disjoint_right]
+    intro b hb hcl
+    have hbA : b ∈ Aᶜ := disjoint_right.mp hAB hb
+    have hopen : IsOpen (mu b Aᶜ) := isOpen_mu hA.isOpen_compl hbA
+    obtain ⟨z, hzV, hzU⟩ := mem_closure_iff.mp hcl (mu b Aᶜ) hopen self_mem_mu
+    rw [mem_iUnion₂] at hzU
+    obtain ⟨a, ha, hzUa⟩ := hzU
+    have haB : a ∈ Bᶜ := disjoint_left.mp hAB ha
+    rcases mu_sep haB hbA hzUa hzV with haA | hbB
+    · exact haA ha
+    · exact hbB hb
+  · intro A B A' B' _ _ _ _ _ _ hAA' hB'B
+    dsimp only
+    have hBc : Bᶜ ⊆ B'ᶜ := compl_subset_compl.mpr hB'B
+    refine iUnion₂_subset fun a ha => ?_
+    exact (mu_mono hBc).trans (subset_biUnion_of_mem (u := fun x => mu x B'ᶜ) (hAA' ha))
+
+end TopoPart
+
+private lemma closed_surj_isMonotonicallyNormal {X Y : Type*}
+    [TopologicalSpace X] [TopologicalSpace Y] (f : X → Y)
+    (hcont : Continuous f) (hclosed : IsClosedMap f) (hsurj : Function.Surjective f)
+    (hMN : IsMonotonicallyNormal X) : IsMonotonicallyNormal Y := by
+  obtain ⟨HX, hopen, hsub, hdisj, hmono⟩ := hMN
+  let HY : Set Y → Set Y → Set Y := fun A B => (f '' (HX (f ⁻¹' A) (f ⁻¹' B))ᶜ)ᶜ
+  refine ⟨HY, ?_, ?_, ?_, ?_⟩
+  · intro A B hA hB hAB
+    have hU : IsOpen (HX (f ⁻¹' A) (f ⁻¹' B)) :=
+      hopen _ _ (hA.preimage hcont) (hB.preimage hcont) (hAB.preimage f)
+    exact (hclosed _ hU.isClosed_compl).isOpen_compl
+  · intro A B hA hB hAB y hy ⟨x, hxU, hxy⟩
+    have hxA : x ∈ f ⁻¹' A := by
+      show f x ∈ A
+      rwa [hxy]
+    exact hxU (hsub _ _ (hA.preimage hcont) (hB.preimage hcont) (hAB.preimage f) hxA)
+  · intro A B hA hB hAB
+    set U := HX (f ⁻¹' A) (f ⁻¹' B)
+    have hHY_sub : HY A B ⊆ f '' closure U := by
+      intro y hy
+      obtain ⟨x, rfl⟩ := hsurj y
+      refine ⟨x, subset_closure ?_, rfl⟩
+      by_contra hxU
+      exact hy ⟨x, hxU, rfl⟩
+    have hcl_sub : closure (HY A B) ⊆ f '' closure U :=
+      closure_minimal hHY_sub (hclosed _ isClosed_closure)
+    have hd : Disjoint (f '' closure U) B := by
+      rw [disjoint_left]
+      rintro y ⟨x, hxcl, rfl⟩ hyB
+      exact disjoint_left.mp
+        (hdisj _ _ (hA.preimage hcont) (hB.preimage hcont) (hAB.preimage f)) hxcl hyB
+    exact hd.mono_left hcl_sub
+  · intro A B A' B' hA hB hAB hA' hB' hA'B' hAA' hB'B
+    have hUsub : HX (f ⁻¹' A) (f ⁻¹' B) ⊆ HX (f ⁻¹' A') (f ⁻¹' B') :=
+      hmono _ _ _ _ (hA.preimage hcont) (hB.preimage hcont) (hAB.preimage f)
+        (hA'.preimage hcont) (hB'.preimage hcont) (hA'B'.preimage f)
+        (preimage_mono hAA') (preimage_mono hB'B)
+    exact compl_subset_compl.mpr (image_mono (compl_subset_compl.mpr hUsub))
 
 end OMA.S_mo_439724_Proof
 
 theorem OMA.solution : type_of% @OMA.S_mo_439724.main := by
-  intro X Y _ _ _ _ f hf_cont hf_closed hf_surj
-  constructor
+  intro X Y _ _ _ _ f hcont hclosed hsurj
+  refine ⟨?_, ?_⟩
   · refine ⟨fun y => ?_⟩
-    obtain ⟨x, rfl⟩ := hf_surj y
+    obtain ⟨x, rfl⟩ := hsurj y
     rw [← Set.image_singleton]
-    exact hf_closed {x} isClosed_singleton
-  · refine ⟨fun A B => (f '' (OMA.S_mo_439724_Proof.H_X (f ⁻¹' A) (f ⁻¹' B))ᶜ)ᶜ, ?_, ?_, ?_, ?_⟩
-    · intro A B _ _ _
-      exact (hf_closed _ (OMA.S_mo_439724_Proof.isOpen_H_X _ _).isClosed_compl).isOpen_compl
-    · intro A B _ hB hAB y hyA hy_img
-      obtain ⟨x, hx_not, rfl⟩ := hy_img
-      exact hx_not (OMA.S_mo_439724_Proof.subset_H_X (hB.preimage hf_cont) (hAB.preimage f) hyA)
-    · intro A B hA hB hAB
-      have hdisj : Disjoint
-          (f '' (OMA.S_mo_439724_Proof.H_X (f ⁻¹' A) (f ⁻¹' B))ᶜ)ᶜ
-          (f '' (OMA.S_mo_439724_Proof.H_X (f ⁻¹' B) (f ⁻¹' A))ᶜ)ᶜ := by
-        rw [Set.disjoint_left]
-        intro y hy1 hy2
-        obtain ⟨x, rfl⟩ := hf_surj y
-        have hx1 : x ∈ OMA.S_mo_439724_Proof.H_X (f ⁻¹' A) (f ⁻¹' B) := by
-          by_contra hx
-          exact hy1 ⟨x, hx, rfl⟩
-        have hx2 : x ∈ OMA.S_mo_439724_Proof.H_X (f ⁻¹' B) (f ⁻¹' A) := by
-          by_contra hx
-          exact hy2 ⟨x, hx, rfl⟩
-        exact Set.disjoint_left.mp
-          (OMA.S_mo_439724_Proof.disjoint_H_X (hAB.preimage f)) hx1 hx2
-      have hopen_BA : IsOpen (f '' (OMA.S_mo_439724_Proof.H_X (f ⁻¹' B) (f ⁻¹' A))ᶜ)ᶜ :=
-        (hf_closed _ (OMA.S_mo_439724_Proof.isOpen_H_X _ _).isClosed_compl).isOpen_compl
-      have hB_sub : B ⊆ (f '' (OMA.S_mo_439724_Proof.H_X (f ⁻¹' B) (f ⁻¹' A))ᶜ)ᶜ := by
-        intro y hyB hy_img
-        obtain ⟨x, hx_not, rfl⟩ := hy_img
-        exact hx_not
-          (OMA.S_mo_439724_Proof.subset_H_X (hA.preimage hf_cont) (hAB.symm.preimage f) hyB)
-      have hcl : closure (f '' (OMA.S_mo_439724_Proof.H_X (f ⁻¹' A) (f ⁻¹' B))ᶜ)ᶜ ⊆
-          ((f '' (OMA.S_mo_439724_Proof.H_X (f ⁻¹' B) (f ⁻¹' A))ᶜ)ᶜ)ᶜ :=
-        closure_minimal hdisj.subset_compl_right hopen_BA.isClosed_compl
-      exact Set.disjoint_left.mpr fun y hy_cl hyB => hcl hy_cl (hB_sub hyB)
-    · intro A B A' B' _ _ _ _ _ _ hA hB
-      exact Set.compl_subset_compl.mpr
-        (Set.image_mono
-          (Set.compl_subset_compl.mpr
-            (OMA.S_mo_439724_Proof.H_X_mono (Set.preimage_mono hA) (Set.preimage_mono hB))))
+    exact hclosed {x} isClosed_singleton
+  · exact OMA.S_mo_439724_Proof.closed_surj_isMonotonicallyNormal f hcont hclosed hsurj
+      OMA.S_mo_439724_Proof.lots_isMonotonicallyNormal
